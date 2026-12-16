@@ -1,0 +1,430 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cursor plugin 研究</title>
+<meta name="claude:search" content="圖解研究 Cursor 官方 plugin 市集：plugin 的組成與 schemas、pstack 的路由與 swarm／arena／interrogate 平行模式、orchestrate 的 JSON 狀態迴圈、stop hook 迴圈、記憶更新等，並逐一對照 Auto Design 狀態機架構可以借用哪些機制。以地鐵配色、可點選的流程圖與動畫呈現。">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;800&family=Noto+Sans+TC:wght@400;700;900&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0e1116);--ink:light-dark(#111,#eef0f3);--mute:light-dark(#5b6170,#9aa3b2);--line:light-dark(#e3e5ea,#252b35);--soft:light-dark(#f4f5f7,#161b23);
+--red:light-dark(#d4574e,#e08a83);--blue:light-dark(#3f6fd1,#7c9de0);--amber:light-dark(#e3a838,#e2bb6c);--green:light-dark(#2f9468,#67b893);--violet:light-dark(#7d63c4,#a895da);--teal:light-dark(#2f95a3,#6ab7c1);--on:light-dark(#fff,#14171c)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Figtree,"Noto Sans TC",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{margin:0}
+h1{font-size:clamp(30px,4.6vw,50px);line-height:1.08;font-weight:900;max-width:23em}
+h2{font-size:clamp(24px,3vw,34px);line-height:1.12;font-weight:900;margin-bottom:8px}
+h3{font-size:17px;font-weight:800;margin-bottom:8px}
+p{margin:6px 0;max-width:70ch}
+a{color:var(--blue)}
+code{font-size:.92em;background:var(--soft);padding:0 4px;border-radius:4px;overflow-wrap:anywhere}
+.alt code{background:var(--bg)}
+.steps code{background:rgba(0,0,0,.15);color:inherit}
+td code{white-space:nowrap}
+.band{padding-block:clamp(28px,4vw,60px);padding-inline:max(5vw,16px)}
+.wrap{max-width:1240px;margin:auto}
+.alt{background:var(--soft)}
+.lead{color:var(--mute);font-size:17px}
+.note{color:var(--mute);font-size:13.5px}
+nav.scroll{display:flex;gap:6px;overflow-x:auto;padding:10px max(5vw,16px);border-bottom:1px solid var(--line);background:var(--bg);position:sticky;top:0;z-index:5}
+nav.scroll a{flex:none;text-decoration:none;color:var(--ink);font-weight:600;font-size:14px;padding:6px 12px;border-radius:99px;border:2px solid var(--c,var(--line))}
+@media(max-width:900px){nav.scroll{position:static}}
+.kpi{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:14px;margin-top:22px}
+.kpi div{border-top:5px solid var(--c);padding-top:10px}
+.kpi b{display:block;font-size:clamp(30px,4vw,44px);font-weight:900;line-height:1}
+.kpi span{color:var(--mute);font-size:14px}
+.bars{display:grid;gap:8px;margin-top:10px}
+.row{display:grid;grid-template-columns:9em minmax(0,1fr);gap:10px;align-items:center;font-size:14px}
+.bar{background:var(--soft);border-radius:6px;height:26px;display:flex;overflow:hidden}
+.alt .bar{background:var(--bg)}
+.bar i{display:block;height:100%;font-style:normal;font-weight:700;font-size:13px;line-height:26px;padding-inline:8px;color:var(--on);white-space:nowrap;overflow:hidden}
+.bar i.k{color:#111}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,460px),1fr));gap:26px;margin-top:18px}
+.grid3{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:18px;margin-top:18px}
+.card{border-radius:14px;padding:18px;background:var(--bg);border:1px solid var(--line)}
+.alt .card{border-color:transparent}
+.legend{display:flex;flex-wrap:wrap;gap:14px;font-size:13.5px;color:var(--mute);margin-top:8px}
+.legend span::before{content:"";display:inline-block;width:12px;height:12px;border-radius:3px;background:var(--c);margin-right:6px;vertical-align:-1px}
+.figbox{overflow-x:auto;margin-top:16px}
+.figbox svg{display:block;min-width:720px;width:100%;height:auto}
+svg text{font-family:Figtree,"Noto Sans TC",sans-serif}
+.chip{display:inline-block;font-size:12.5px;font-weight:700;border-radius:99px;padding:0 8px;background:var(--c);color:var(--on)}
+.split{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:14px;margin-top:14px}
+.split div{border-radius:14px;padding:16px;background:var(--bg)}
+.big2{font-size:clamp(36px,5vw,56px);font-weight:900;line-height:1;color:var(--c)}
+.steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:14px;margin-top:16px}
+.steps div{border-radius:14px;padding:16px;color:var(--on);background:var(--c)}
+.steps div.k{color:#111}
+.steps b{display:block;font-size:17px;margin-bottom:4px}
+.steps span{font-size:14px}
+.tabs{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.tabs button,.ctl button{font:inherit;font-size:15px;font-weight:700;min-height:44px;padding:8px 16px;border-radius:99px;border:2px solid var(--c,var(--line));background:var(--bg);color:var(--ink);cursor:pointer}
+.tabs button[aria-pressed=true]{background:var(--c,var(--ink));color:var(--on)}
+.tabs button.k[aria-pressed=true]{color:#111}
+button:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+.ctl{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px}
+.say{min-height:3.2em;font-size:15px;font-weight:600;margin-top:10px;padding:10px 14px;border-radius:10px;background:var(--soft);border-left:5px solid var(--c,var(--blue))}
+.alt .say{background:var(--bg)}
+.borrow{display:grid;gap:10px;margin-top:10px}
+.borrow div{border-left:5px solid var(--c);padding:6px 0 6px 12px}
+.borrow b{display:block}
+.borrow span{font-size:14px;color:var(--mute)}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-weight:800}
+.tree{font-size:14px;line-height:1.9}
+.tree b{font-weight:800}
+.tree .r{color:var(--red);font-weight:800}
+@media(max-width:600px){.row{grid-template-columns:7em minmax(0,1fr)}table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;font-weight:700}}
+@media (prefers-reduced-motion:no-preference){.flow{stroke-dasharray:6 6;animation:dash 1.2s linear infinite}@keyframes dash{to{stroke-dashoffset:-12}}.pulse{animation:pl 1.6s ease-in-out infinite}@keyframes pl{50%{opacity:.35}}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<section class="band"><div class="wrap">
+<h1>Cursor plugin 本身不是新架構，是一包「給 agent 讀的文字 ＋ 少量 hook 程式」；對 Auto Design 有用的是其中 10 個機制</h1>
+<p class="lead">研究對象：Cursor 官方 plugin 市集 repo（17 個官方 plugin ＋ 328 個第三方）。重點看 pstack、schemas、orchestrate。下圖是一個 plugin 怎麼被裝進 agent：只有綠色兩種會「跑程式」，其他都是 prompt。</p>
+<div class="figbox"><svg id="anat" viewBox="0 0 1000 350" role="img" aria-label="plugin 組成動畫"></svg></div>
+<div class="kpi">
+ <div style="--c:var(--blue)"><b>345</b><span>市集登錄的 plugin：17 官方 ＋ 328 第三方</span></div>
+ <div style="--c:var(--teal)"><b>307</b><span>第三方裡「只有 MCP」的數量（94%），沒有一個帶 hook 或 agent</span></div>
+ <div style="--c:var(--amber)"><b>60</b><span>pstack 的 skill 資料夾：1 個路由、22 個 playbook、24 條原則</span></div>
+ <div style="--c:var(--green)"><b>3</b><span>整個 repo 有 hooks.json 的 plugin：advisor、ralph-loop、continual-learning</span></div>
+</div>
+</div></section>
+
+<nav class="scroll" aria-label="章節">
+<a href="#anatomy" style="--c:var(--blue)">plugin 組成</a><a href="#schemas" style="--c:var(--teal)">schemas</a><a href="#pstack" style="--c:var(--amber)">pstack 路由</a><a href="#fan" style="--c:var(--violet)">平行三招</a><a href="#orch" style="--c:var(--red)">orchestrate</a><a href="#hooks" style="--c:var(--green)">stop hook 迴圈</a><a href="#memory" style="--c:var(--teal)">記憶</a><a href="#others" style="--c:var(--blue)">其他 plugin</a><a href="#map" style="--c:var(--amber)">對照 Auto Design</a><a href="#rec" style="--c:var(--green)">建議</a>
+</nav>
+
+<section class="band alt" id="anatomy"><div class="wrap">
+<h2>plugin 組成：六種元件，四種是文字，兩種是程式</h2>
+<p class="lead">plugin.json 只是「指標」，告訴 Cursor 去哪個資料夾找元件。差別在「何時進 context」與「誰執行」。</p>
+<div class="grid3" id="comps"></div>
+<div class="card" style="margin-top:22px"><h3>各元件在 17 個官方 plugin 裡出現幾次</h3><div class="bars" id="compbar"></div><p class="note">官方 plugin 沒有一個用 commands：skill 就是 slash 指令。<code>disable-model-invocation: true</code> 的 skill 只在使用者打 /名稱 時載入。</p></div>
+</div></section>
+
+<section class="band" id="schemas"><div class="wrap">
+<h2>schemas：只規定「長相」，跨檔案的對錯交給另一支腳本</h2>
+<p class="lead"><code>schemas/</code> 只有兩個 JSON Schema（draft-07）。真正把關的是「schema → 跨檔檢查 → CI → 自動合併閘門」四層。</p>
+<div class="grid2">
+ <div class="card"><h3>plugin.json（只有 name 必填）</h3><div class="tree" id="ptree"></div></div>
+ <div class="card"><h3>marketplace.json</h3><div class="tree">
+  <b>name</b> <span class="r">必填</span><br><b>plugins[]</b> <span class="r">必填</span>：每筆 <b>name</b>＋<b>source</b> 必填，description、minClientVersions 選填<br>owner：{name, email}<br>metadata：開放物件<br>
+  <span class="note">兩份 schema 都 <code>additionalProperties:false</code>：多一個未知欄位就失敗。minClientVersions 可寫在市集或 plugin 兩處。</span></div>
+  <h3 style="margin-top:16px">minClientVersions：同一個市集服務兩種 client</h3><div class="bars" id="mcv"></div><p class="note"><code>"never"</code> 讓某個 client 完全看不到。16 個第三方 plugin 只給 Grok Bot。</p></div>
+</div>
+<h3 style="margin-top:28px">四層驗證：按「播放」看一個新 plugin PR 怎麼被擋或放行</h3>
+<div class="figbox"><svg id="val" viewBox="0 40 1000 170" role="img" aria-label="驗證流程動畫"></svg></div>
+<div class="ctl"><button id="valgo" style="--c:var(--teal)">播放：合格 PR</button><button id="valbad" style="--c:var(--red)">播放：帶 hooks 的 PR</button></div>
+<div class="say" id="valsay" style="--c:var(--teal)">四層：① Ajv 對 schema ② validate-plugins.mjs 查資料夾存在、名字一致、版本一致 ③ CI 再跑測試與 pstack 產生樹 drift 檢查 ④ 第三方 PR 只准加 MCP、URL 必須 https、不准 hooks/skills/agents。</div>
+<div class="borrow" style="margin-top:18px">
+ <div style="--c:var(--teal)"><b>可借：block.schema.json ＋ 開跑前驗證（你已有 Graph.validate）</b><span>每個 block 一份 manifest，<code>additionalProperties:false</code>；再用程式查 schema 管不到的事：prompt 檔存在、Link 目標是已宣告的 Stage、名字跨檔一致。</span></div>
+ <div style="--c:var(--blue)"><b>可借：minClientVersions → 依 runtime 開關 block</b><span>例如 <code>{"claude-cli":"&gt;=2.1","codex":"never"}</code>，同一張圖可在不同 headless runtime 跑。</span></div>
+ <div style="--c:var(--amber)"><b>可借：信任分級</b><span>第三方只准 MCP、不准會跑指令或指揮 agent 的元件。對應 Auto Design：只讀 block 自動跑，會改檔或對外動作的 block 要審。</span></div>
+</div>
+</div></section>
+
+<section class="band alt" id="pstack"><div class="wrap">
+<h2>pstack：一個路由 skill，挑 playbook，playbook 再呼叫其他 skill 與原則</h2>
+<p class="lead">作者 poteto（React compiler 團隊）。核心是 <code>/poteto-mode</code>：讀任務 → 對到 22 個 playbook 之一 → 把步驟原封抄進 todo → 步驟觸發時讀對應 skill。全部是 markdown，路由由模型讀文字決定。點下面的任務看路徑。</p>
+<div class="tabs" id="ptabs"></div>
+<div class="figbox"><svg id="route" viewBox="0 0 1000 330" role="img" aria-label="pstack 路由動畫"></svg></div>
+<div class="say" id="rsay" style="--c:var(--amber)"></div>
+<div class="grid2">
+ <div class="card"><h3>四層結構（數量）</h3><div class="bars" id="layers"></div></div>
+ <div class="card"><h3>依角色派模型（/setup-pstack 寫成規則檔）</h3><div class="bars" id="roles"></div><p class="note">驗證一律用 swarm workers 的模型；沒有角色高於 xhigh。Fable 只在使用者點名或兩次 Opus 失敗後才上場。</p></div>
+</div>
+<h3 style="margin-top:28px">pstack 裡跟 Auto Design 最有關的機制</h3>
+<div class="grid3" id="pmech"></div>
+</div></section>
+
+<section class="band" id="fan" style="--c:var(--violet)"><div class="wrap">
+<h2>平行三招：swarm 分工、arena 比稿、interrogate 找碴，差在「最後怎麼收」</h2>
+<p class="lead">三個都是 fan-out，每個 worker 有自己的 worktree。Auto Design 的 FanOut 是 swarm 型；adversary 節點最接近 interrogate。</p>
+<div class="tabs" id="ftabs"></div>
+<div class="figbox"><svg id="fsvg" viewBox="0 0 1000 300" role="img" aria-label="平行模式動畫"></svg></div>
+<div class="say" id="fsay" style="--c:var(--violet)"></div>
+<div class="card" style="margin-top:18px"><h3>收尾規則對照</h3>
+<table class="stack"><thead><tr><th>模式</th><th>每個 worker 交什麼</th><th>收尾</th><th>對 Auto Design</th></tr></thead><tbody id="ftable"></tbody></table></div>
+</div></section>
+
+<section class="band alt" id="orch"><div class="wrap">
+<h2>orchestrate：最像 Auto Design 的官方 plugin，連設計理由都一樣</h2>
+<p class="lead">原文：「長時間跑的 agent 迴圈會漂移；一支帶 JSON 狀態檔的腳本站得穩。」planner 只寫 <code>plan.json</code>，腳本照依賴關係派 cloud agent，worker 只交一份固定格式的 handoff。按播放看一輪。</p>
+<div class="figbox"><svg id="osvg" viewBox="0 0 1000 340" role="img" aria-label="orchestrate 迴圈動畫"></svg></div>
+<div class="ctl"><button id="ogo" style="--c:var(--red)">播放一輪</button><button id="ostep" style="--c:var(--blue)">下一步</button><button id="oreset" style="--c:var(--line)">重來</button></div>
+<div class="say" id="osay" style="--c:var(--red)">按「播放一輪」。</div>
+<div class="grid2">
+ <div class="card"><h3>腳本的離開碼就是協定</h3><div class="bars" id="exit"></div><p class="note"><code>scripts/core/loop.ts</code>：每 10 秒派出依賴已滿足的任務；DAG 走不下去時寫 <code>attention.log</code>，不自動刪任務。</p></div>
+ <div class="card"><h3>agent 沒交 handoff 就死掉：腳本代寫失敗單，依類型重試</h3><div class="bars" id="fail"></div><p class="note">重試 2 次後放棄。cursor-sdk 另外分兩軸：啟動失敗可重試；跑完但 status=error 不要盲目重試。</p></div>
+</div>
+<div class="grid2">
+ <div class="card"><h3>worker handoff 固定段落（程式解析）</h3><div class="tree">
+ <b>## Status</b> success ｜ partial ｜ blocked<br><b>## Branch</b><br><b>## What I did</b><br><b>## Measurements</b> metric: before → after<br><b>## Verification</b> live-ui-verified ｜ unit-test-verified ｜ type-check-only ｜ not-verified<br><b>## Suggested follow-ups</b></div><p class="note">「最後一則訊息就是 handoff，planner 不讀別的。」上游 handoff 由腳本原文貼進下游 prompt，缺 <code>{{placeholder}}</code> 直接報錯。</p></div>
+ <div class="card"><h3>verifier 覆寫 worker 的自評</h3><div class="bars" id="ver"></div><p class="note">verifier：「跑程式。讀 diff 不算驗證。」不准改被驗的原始碼；每條驗收標準標 met／not met。腳本把它的判定寫到被驗任務那一列。</p></div>
+</div>
+</div></section>
+
+<section class="band" id="hooks"><div class="wrap">
+<h2>stop hook 迴圈：agent 想結束時，hook 決定要不要再推它一把</h2>
+<p class="lead">hooks.json：<code>{"version":1,"hooks":{事件:[{command, matcher?, loop_limit?}]}}</code>。stop hook 從 stdin 收 JSON，回 <code>{"followup_message":"…"}</code> 就續跑，回空就結束。兩個 plugin 用法相反：</p>
+<div class="tabs" id="htabs"></div>
+<div class="figbox"><svg id="hsvg" viewBox="0 0 1000 260" role="img" aria-label="stop hook 迴圈動畫"></svg></div>
+<div class="ctl"><button id="hgo" style="--c:var(--green)">播放</button></div>
+<div class="say" id="hsay" style="--c:var(--green)"></div>
+<div class="grid2">
+ <div class="card"><h3>四個事件的 JSON 契約</h3><table class="stack"><thead><tr><th>事件</th><th>stdin</th><th>回傳</th></tr></thead><tbody>
+ <tr><td><code>stop</code></td><td>status, loop_count, conversation_id, transcript_path</td><td>followup_message 或空</td></tr>
+ <tr><td><code>afterAgentResponse</code></td><td>text</td><td>不回傳</td></tr>
+ <tr><td><code>afterFileEdit</code></td><td>file_path, edits</td><td>不回傳</td></tr>
+ <tr><td><code>subagentStop</code></td><td>subagent_type, status, summary</td><td>不回傳；matcher 比對 subagent_type</td></tr></tbody></table></div>
+ <div class="card"><h3>對 Auto Design</h3><div class="borrow">
+ <div style="--c:var(--red)"><b>不要借：ralph 的「agent 自己說完成」</b><span>你第 5、6 輪已證明完成條件要由程式檢查。</span></div>
+ <div style="--c:var(--green)"><b>要借：advisor 的 dirty bit</b><span>最後一次審查之後只要改過檔，deliver 前就必須再審。綠燈後 refine 改了程式卻跳過需求審查，這招直接擋掉。</span></div>
+ <div style="--c:var(--blue)"><b>要借：狀態寫檔、tmp＋mv、壞檔就停</b><span>計數與上限放檔案，原子更新，讀不懂就 fail-closed。</span></div></div></div>
+</div>
+</div></section>
+
+<section class="band alt" id="memory"><div class="wrap">
+<h2>記憶：continual-learning 把經驗筆記「就地更新、上限 12 條」，不是一直往下加</h2>
+<div class="figbox"><svg id="msvg" viewBox="0 0 1000 220" role="img" aria-label="記憶更新流程"></svg></div>
+<div class="grid3">
+ <div class="card" style="border-top:5px solid var(--teal)"><h3>continual-learning</h3><p class="note">stop hook 數回合：≥10 回合且 ≥120 分鐘且 transcript 有新內容才觸發。只處理 index 記錄後變新的 transcript。只寫兩段，每段最多 12 條，語意去重。沒東西寫就輸出固定句 <code>No high-signal memory updates.</code></p></div>
+ <div class="card" style="border-top:5px solid var(--violet)"><h3>pstack /reflect、/correct</h3><p class="note">reflect：教訓要「六個月後仍成立、會改變下一個 agent 的行為」才留，並落到某個 skill 的具體修改。correct：同類錯誤發生兩次，先用架構、再型別、再 lint、再測試解決，文件最後。</p></div>
+ <div class="card" style="border-top:5px solid var(--amber)"><h3>dyl-stack failure-lessons</h3><p class="note">格式是「出過什麼錯 → 因此多了哪個閘門」。教訓變成閘門或驗收條件，而不是一段文字。</p></div>
+</div>
+<p class="note" style="margin-top:12px">對照：Auto Design v2 的 lesson 是每次檢討往後加，已出現「同一 bug 在不同題重犯」與「重複 lesson 升級成必帶清單」。這三個 plugin 的做法剛好補上限、去重、升級成閘門三件事。</p>
+</div></section>
+
+<section class="band" id="others"><div class="wrap">
+<h2>其他 plugin：一張卡一句話，顏色是對 Auto Design 的用處</h2>
+<div class="legend"><span style="--c:var(--green)">高</span><span style="--c:var(--blue)">中</span><span style="--c:var(--amber)">低</span><span style="--c:var(--line)">無關</span></div>
+<div class="grid3" id="olist"></div>
+<p class="note" style="margin-top:12px">第三方 328 個幾乎全是遠端 MCP 連接器（317 個 https、1 個本機 playwright）。值得留意的工具型：playwright、contextqa（測試）、github（交付）、axiom、raygun（觀測）。</p>
+</div></section>
+
+<section class="band alt" id="map"><div class="wrap">
+<h2>對照 Auto Design：點節點看可以借什麼</h2>
+<p class="lead">流程圖沿用 Auto Design 總覽頁。黃色是 headless agent，白色是純程式，綠虛線是提案中的需求審查。</p>
+<div class="figbox"><svg id="fg" viewBox="-30 0 1060 300" role="img" aria-label="Auto Design 流程圖，可點節點"></svg></div>
+<div class="card" style="margin-top:14px"><h3 id="nodet">engine（整個引擎）</h3><div class="borrow" id="nodeb"></div></div>
+<h3 style="margin-top:28px">十個機制的價值排序（我的判斷，非實測）</h3>
+<div class="bars" id="rank"></div>
+<div class="legend"><span style="--c:var(--green)">直接補到現有缺口</span><span style="--c:var(--blue)">強化現有做法</span><span style="--c:var(--amber)">之後再說</span></div>
+<h3 style="margin-top:28px">不要借的</h3>
+<div class="grid3" id="nolist"></div>
+</div></section>
+
+<section class="band" id="rec"><div class="wrap">
+<h2>建議：先改三個合約，再補兩個閘門</h2>
+<div class="steps">
+ <div style="--c:var(--blue)"><b>1 節點 handoff 變型別</b><span>每個 agent 節點最後輸出固定段落：Status、Verification 強度、Execution（指令→結果）、每條需求 met／not met。程式解析 enum 來路由，不讀散文。</span></div>
+ <div class="k" style="--c:var(--amber)"><b>2 失敗分類表</b><span><code>claude -p</code> 逾時、空輸出、被過濾擋、跑完但錯，各對應一種重試策略；兩次後交人。順便寫成 synthetic handoff 進 journal。</span></div>
+ <div style="--c:var(--violet)"><b>3 共用 worker 前言</b><span>參考 pstack worker.md：kickoff 裡的標準就是全部標準、不准問人、可逆的事自己決定並說明。<code>-p</code> 模式本來就沒有問人工具。</span></div>
+ <div style="--c:var(--green)"><b>4 dirty bit 閘門</b><span>上次 adversary／需求審查之後改過檔 → deliver 前強制重審。</span></div>
+ <div style="--c:var(--red)"><b>5 審查要附可重跑指令</b><span>adversary 與需求審查每個發現附指令與輸出，程式重跑確認才送 refine；沒證據的發現丟掉。</span></div>
+</div>
+<p class="note" style="margin-top:16px">範圍與限制：只讀了 repo 內容，沒有在 Cursor 裡實跑任何 plugin；上面的排序是判斷，沒有實驗數字。pstack 的 swarm／arena 依賴 Cursor 的 cloud agent 與多家模型，在純 <code>claude -p</code> 環境要換成 worktree 與單一廠商。資料來源：<code>cursor/plugins</code> repo，pstack 0.15.51。</p>
+</div></section>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const C={red:'var(--red)',blue:'var(--blue)',amber:'var(--amber)',green:'var(--green)',violet:'var(--violet)',teal:'var(--teal)',line:'var(--line)'};
+const RM=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const dk=c=>c===C.amber||c===C.line;
+const seg=(v,max,c,t)=>`<i${dk(c)?' class="k"':''} style="width:${Math.max(v/max*100,0)}%;background:${c};min-width:max-content">${esc(t??v)}</i>`;
+const rows=(id,data,w)=>{$(id).innerHTML=data.map(([l,s])=>`<div class="row"${w?` style="grid-template-columns:${w} minmax(0,1fr)"`:''}><span>${esc(l)}</span><div class="bar">${s}</div></div>`).join('')};
+const sleep=ms=>new Promise(r=>setTimeout(r,RM?0:ms));
+const box=(x,y,w,h,fill,stroke,t1,t2,id,dash)=>`<g${id?` id="${id}"`:''}><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="10" fill="${fill}" stroke="${stroke}" stroke-width="2.5"${dash?' stroke-dasharray="6 4"':''}/><text x="${x+w/2}" y="${y+(t2?h/2-3:h/2+5)}" text-anchor="middle" font-size="14" font-weight="800" fill="${fill==='var(--bg)'||fill==='none'?'currentColor':(fill===C.amber?'#111':'var(--on)')}">${esc(t1)}</text>${t2?`<text x="${x+w/2}" y="${y+h/2+14}" text-anchor="middle" font-size="12" opacity=".85" fill="${fill==='var(--bg)'||fill==='none'?'currentColor':(fill===C.amber?'#111':'var(--on)')}">${esc(t2)}</text>`:''}</g>`;
+const mk=`<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>`;
+const arr=(d,c,anim)=>`<path d="${d}" fill="none" stroke="${c||'currentColor'}" stroke-width="2.2" marker-end="url(#ah)"${anim?' class="flow"':''}/>`;
+document.querySelectorAll('svg').forEach(s=>s.setAttribute('color','var(--ink)'));
+
+/* hero anatomy with moving dots */
+{
+const comp=[['skills','按需載入的 SOP',C.amber,0],['rules','永遠載入的規範',C.amber,0],['agents','subagent 定義',C.amber,0],['commands','slash 指令',C.amber,0],['hooks','事件時跑腳本',C.green,1],['mcpServers','外部工具',C.green,1]];
+let s=mk+box(10,130,150,60,C.blue,C.blue,'marketplace.json','345 筆')+arr('M162 160H196',null,1)+box(200,130,150,60,C.teal,C.teal,'plugin.json','只是指標')+box(790,105,200,110,'var(--bg)','currentColor','Cursor agent','context ＋ 執行環境');
+comp.forEach(([n,d,c],i)=>{const y=12+i*52;s+=box(460,y,200,44,c,c,n,d)+`<path id="p${i}" d="M352 160 C410 160 400 ${y+22} 458 ${y+22}" fill="none" stroke="currentColor" stroke-opacity=".35" stroke-width="2"/><path id="q${i}" d="M662 ${y+22} C730 ${y+22} 720 160 788 160" fill="none" stroke="${c}" stroke-width="2.5" stroke-opacity=".7"/>`;
+ if(!RM)s+=`<circle r="5" fill="${c}"><animateMotion dur="${2.2+i*.25}s" repeatCount="indefinite" begin="${i*.3}s"><mpath href="#q${i}"/></animateMotion></circle><circle r="4" fill="currentColor" opacity=".5"><animateMotion dur="1.8s" repeatCount="indefinite" begin="${i*.3}s"><mpath href="#p${i}"/></animateMotion></circle>`});
+s+=`<text x="560" y="343" text-anchor="middle" font-size="13" fill="currentColor" opacity=".75">黃＝文字（prompt），綠＝會執行的程式</text>`;
+$('anat').innerHTML=s;
+}
+
+/* components */
+const CP=[['skills','amber','文字','SKILL.md ＋ frontmatter。description 讓模型自己決定何時讀；或 disable-model-invocation 只給人呼叫。','Auto Design 的節點 prompt'],
+['rules','amber','文字','.mdc，alwaysApply 時每回合都在 context。pstack 用它存每個角色用哪個模型。','所有節點共用前言'],
+['agents','amber','文字','agents/*.md：frontmatter 有 model、readonly、is_background。就是一個 subagent 類型。','一個角色＝一個 agent 定義'],
+['commands','amber','文字','slash 指令。官方 plugin 0 個用，skill 取代它。','—'],
+['hooks','green','程式','hooks.json 綁事件：stop、afterFileEdit、afterAgentResponse、subagentStop。stdin/stdout 都是 JSON。','引擎的守門程式'],
+['mcpServers','green','程式','mcp.json：遠端 https 或本機 command。第三方 94% 只有這個。','index／codemap 工具']];
+$('comps').innerHTML=CP.map(([n,c,k,d,a])=>`<div class="card" style="border-top:5px solid ${C[c]}"><span class="chip" style="--c:${C[c]};${c=='amber'?'color:#111':''}">${k}</span><h3 style="margin-top:6px">${n}</h3><p class="note">${esc(d)}</p><p style="font-size:14px"><b>Auto Design 對應：</b>${esc(a)}</p></div>`).join('');
+rows('compbar',[['skills',seg(17,17,C.amber,'17／17')],['agents',seg(11,17,C.amber,'11')],['rules',seg(2,17,C.amber,'2')],['hooks',seg(3,17,C.green,'3')],['mcpServers',seg(0.3,17,C.green,'0')],['commands',seg(0.3,17,C.amber,'0')]],'7em');
+
+/* plugin tree */
+$('ptree').innerHTML=`<b>name</b> <span class="r">唯一必填</span> <code>^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$</code><br>metadata：displayName、description、version（字串，不驗 semver）、author{name,email}、publisher、homepage、repository、license、logo、keywords、category、tags<br>元件指標：<b>skills／agents／rules／commands</b> 字串或字串陣列（路徑或 glob）；<b>hooks</b> 路徑或物件；<b>mcpServers</b> 路徑、物件或兩者混合陣列<br><b>variables</b>：一份 JSON Schema（type 必為 object），值以 <code>\${VAR}</code> 填入 MCP 設定<br><b>minClientVersions</b>：{cursor, grokbot, …}，值是 semver 或 "never"`;
+rows('mcv',[['cursor 3.13.0',seg(272,290,C.blue,'272')],['cursor 3.19.0',seg(16,290,C.blue,'16')],['只給 Grok Bot',seg(16,290,C.red,'16')],['混合',seg(13,290,C.violet,'13')],['未填',seg(10,290,C.line,'10')]],'8em');
+
+/* validation animation */
+const VS=[['schema','Ajv 驗 plugin.json',C.teal],['跨檔檢查','資料夾、名字、版本一致',C.blue],['CI','測試 ＋ pstack drift',C.violet],['合併閘門','第三方只准 MCP',C.amber]];
+const drawVal=(st,bad)=>{let s=mk+box(10,80,120,56,'var(--bg)','currentColor','新 PR',bad?'含 hooks/':'只有 mcp.json');VS.forEach(([a,b,c],i)=>{const x=180+i*200,on=st>i,fail=bad&&st===4&&i===3;s+=box(x,72,170,72,on?(fail?C.red:c):'var(--bg)',fail?C.red:c,a,b)+(i?arr(`M${x-28} 108H${x-4}`):arr('M132 108H176'))});
+ s+=`<text x="580" y="190" text-anchor="middle" font-size="15" font-weight="800" fill="${st>=4?(bad?C.red:C.green):'currentColor'}">${st>=4?(bad?'✕ 擋下：hooks 會執行指令，第三方不准':'✓ sha 釘住後自動合併'):''}</text>`;$('val').innerHTML=s};
+drawVal(0,0);
+let vrun=0;const runVal=async bad=>{const id=++vrun;for(let i=0;i<=4;i++){if(id!==vrun)return;drawVal(i,bad);await sleep(700)}};
+$('valgo').onclick=()=>runVal(0);$('valbad').onclick=()=>runVal(1);
+
+/* pstack routing */
+const PB=[['修 bug','bug-fix',['why','architect','tdd'],['fix-root-causes','prove-it-works'],'重現 → 二分找原因 → architect 規劃 → 交給 subagent → 同一個面重驗 → 失敗的 repro 先進 git。'],
+['做新功能','feature',['architect','arena','interrogate'],['model-the-domain','separate-before-serializing-shared-state'],'先追子系統 → architect 定形狀 → 寫「可平行度檢查」四項 → 委派實作（多種形狀就 arena）→ 有爭議就 interrogate。'],
+['睡覺時跑完','autonomous-run',['show-me-your-work','swarm'],['sequence-verifiable-units','never-block-on-the-human'],'先寫可檢查的結束條件 → /loop 喚醒 → 每輪最小改動、驗證、保留或丟掉 → 每輪記一列 TSV → 達標才停，不放寬標準。'],
+['把指標做好','hillclimb',['benchmark-checklist','show-me-your-work'],['explain-the-number','build-the-lever'],'先建量測並凍結 → 記 baseline → 一次一個假設，量前後，沒過雜訊就整個 revert → 一次接受一個 commit。'],
+['接手別人的工作','session-pickup',['recall'],['guard-the-context-window','prove-it-works'],'讀前一個 agent 的軌跡 → 重建狀態 → 列已做與未做 → 從斷點接 → 不重做已完成的事。'],
+['沒有 playbook 合用','figure-it-out',['architect','show-me-your-work'],['build-the-lever','encode-lessons-in-structure'],'先設計流程本身：可證偽的完成條件、拆成可單獨驗證的單元、最危險的先做、先建驗證工具再動工。']];
+let pi=0;
+$('ptabs').innerHTML=PB.map((p,i)=>`<button class="k" style="--c:var(--amber)" data-i="${i}" aria-pressed="${i==0}">${p[0]}</button>`).join('');
+const drawRoute=async i=>{pi=i;const [t,pb,sk,pr,say]=PB[i];const id=i;
+ $('ptabs').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.i==i));
+ const base=()=>{let s=mk+box(10,135,130,60,'var(--bg)','currentColor','使用者任務',t)+box(190,135,150,60,C.amber,C.amber,'poteto-mode','路由');
+  ['investigation','bug-fix','feature','hillclimb','autonomous-run','session-pickup','figure-it-out'].forEach((n,k)=>{s+=`<text x="385" y="${44+k*40}" font-size="13" fill="currentColor" opacity="${n===pb?1:.3}" font-weight="${n===pb?800:400}">${n}</text>`});
+  s+=`<text x="385" y="320" font-size="12" fill="currentColor" opacity=".5">…共 22 個 playbook</text>`;return s};
+ $('rsay').textContent=say;
+ let s=base();$('route').innerHTML=s+arr('M142 165H186');await sleep(350);if(pi!==id)return;
+ const k=['investigation','bug-fix','feature','hillclimb','autonomous-run','session-pickup','figure-it-out'].indexOf(pb);const py=40+k*40;
+ s+=arr('M142 165H186')+arr(`M342 165 C360 165 360 ${py} 378 ${py-4}`,C.amber,1)+box(530,py-26,150,44,C.blue,C.blue,pb+'.md','步驟抄進 todo');$('route').innerHTML=s;await sleep(450);if(pi!==id)return;
+ s+=arr(`M500 ${py-4}H526`);
+ sk.forEach((n,j)=>{const y=40+j*62;s+=arr(`M682 ${py-4} C710 ${py} 710 ${y+20} 738 ${y+20}`,C.violet,1)+box(740,y,120,42,C.violet,C.violet,n)});
+ pr.forEach((n,j)=>{const y=230+j*48;s+=box(740,y,250,38,'var(--bg)',C.green,'原則：'+n)+arr(`M682 ${py} C700 ${py+40} 710 ${y+19} 738 ${y+19}`,C.green,1)});
+ $('route').innerHTML=s;};
+$('ptabs').onclick=e=>{const b=e.target.closest('button');if(b)drawRoute(+b.dataset.i)};
+drawRoute(0);
+rows('layers',[['路由 skill',seg(1,35,C.amber,'1：poteto-mode')],['playbook',seg(22,35,C.blue,'22')],['工具型 skill',seg(35,35,C.violet,'35：swarm、arena、interrogate…')],['原則 skill',seg(24,35,C.green,'24')],['subagent',seg(2,35,C.teal,'2：poteto-agent、comment-sicko')]],'7em');
+rows('roles',[['寫程式／判斷',seg(1,1,C.violet,'Opus 5.5 xhigh')],['機械改動、驗證',seg(1,1,C.blue,'Opus 5.5 high')],['審查與設計面板',seg(1,1,C.amber,'Fable ＋ Opus ＋ Gemini 各一')],['arena 裁判',seg(1,1,C.teal,'必須不同廠商')]],'8.5em');
+const PM=[['worker.md 前言','amber','每個被派出的 agent kickoff 第一行：「先讀 worker.md」。規定：kickoff 的標準就是全部標準、不准問人、可逆的選擇自己做並說明、PR 格式固定。'],
+['show-me-your-work','teal','只增不改的 TSV：ts、phase、decision、why、evidence（只放指標）、result。結束時對照 transcript 稽核，錯的加一列覆蓋，再請別家模型看軌跡。'],
+['autopilot 的根迴圈','red','/loop 1h 巡檢每個 agent，看副作用（有沒有 push、有沒有寫 trail）判斷卡住，不看狀態文字。卡住就立刻換新的。'],
+['fresh subagent','blue','修正輪、重試、下一題都開新的 subagent，帶原始 brief ＋ 前一個的報告。只有需要它的 checkout 或程序時才 resume。'],
+['eval 盲測','violet','候選看不到 eval、judge、score 等字；裁判只看匿名標籤；A/B 換位置跑兩次；先用確定性檢查，再用不同廠商的裁判。'],
+['statechart','green','把 TLA+ 模型用 TLC 檢查並畫成 Mermaid，標出最短的違規路徑。可以拿來驗 Auto Design 的轉移表有沒有死路。']];
+$('pmech').innerHTML=PM.map(([n,c,d])=>`<div class="card" style="border-top:5px solid ${C[c]}"><h3>${esc(n)}</h3><p class="note">${esc(d)}</p></div>`).join('');
+
+/* fan modes */
+const FM=[['swarm','分工或競速 N 個 worker','PASS／ISSUES／BLOCKED ＋ 證據','缺 SHA／方法就重派一次，再缺記成 gap；gap 不算過','FanOut 已是這型；補「gap 不算過」'],
+['arena','同題給 N 個不同模型','成品 ＋ 考慮過哪些方案','不同廠商裁判按 rubric 評分 → 挑一個當底 → 把落選者的好點子手工移植 → 驗證','架構決策時用；日常節點不需要（第 6 輪三選一沒更好）'],
+['interrogate','N 個對手試著弄壞它','發現 ＋ 指令 ＋ 實際輸出','父 agent 重跑每條指令，沒重現就丟；所有驗證過的發現都留','adversary 節點直接套用']];
+let fi=0;
+$('ftabs').innerHTML=FM.map((f,i)=>`<button style="--c:var(--violet)" data-i="${i}" aria-pressed="${i==0}">${f[0]}</button>`).join('');
+$('ftable').innerHTML=FM.map(f=>`<tr><td><b>${f[0]}</b></td><td>${esc(f[2])}</td><td>${esc(f[3])}</td><td>${esc(f[4])}</td></tr>`).join('');
+const drawFan=async i=>{fi=i;const id=i;$('ftabs').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.i==i));
+ const [n,d]=FM[i];$('fsay').textContent=n+'：'+FM[i][3];
+ const W=[[340,30],[340,110],[340,190]];const cols=i==1?[C.violet,C.blue,C.teal]:[C.violet,C.violet,C.violet];
+ const lab=i==0?['切片 A','切片 B','切片 C']:i==1?['Fable','Opus','Gemini']:['對手 1','對手 2','對手 3'];
+ let s=mk+box(10,110,180,70,C.amber,C.amber,'父 agent',d);
+ W.forEach(([x,y],k)=>{s+=`<path id="fo${k}" d="M192 145 C260 145 270 ${y+30} 338 ${y+30}" fill="none" stroke="currentColor" stroke-opacity=".3" stroke-width="2"/>`+box(x,y,150,60,cols[k],cols[k],lab[k],'自己的 worktree')});
+ $('fsvg').innerHTML=s;await sleep(400);if(fi!==id)return;
+ W.forEach(([x,y],k)=>{s+=`<path d="M492 ${y+30} C560 ${y+30} 560 145 628 145" fill="none" stroke="${cols[k]}" stroke-width="2.5" class="flow"/>`;
+  const r=i==0?['PASS','ISSUES','BLOCKED'][k]:i==1?['分數 7','分數 9 ← 底','分數 6'][k]:['重現 ✓','重現 ✓','沒重現 ✕'][k];
+  s+=`<text x="${x+75}" y="${y+78}" text-anchor="middle" font-size="12" font-weight="700" fill="${r.includes('✕')?C.red:'currentColor'}">${r}</text>`});
+ const end=i==0?['彙整報告','每片都要有結果']:i==1?['底 ＋ 移植','裁判非同廠商']:['只留重現的','父 agent 重跑指令'];
+ s+=box(630,110,170,70,C.green,C.green,end[0],end[1])+arr('M802 145H836')+box(840,115,150,60,'var(--bg)','currentColor',i==1?'一個成品':'一份報告');
+ $('fsvg').innerHTML=s};
+$('ftabs').onclick=e=>{const b=e.target.closest('button');if(b)drawFan(+b.dataset.i)};
+drawFan(0);
+
+/* orchestrate */
+const OT=[['shared',40,60,[]],['amf',300,20,['shared']],['smf',300,110,['shared']],['verify',560,65,['amf','smf']],['merge',820,65,['verify']]];
+const OS=[
+ ['planner 寫 plan.json：每個任務有 dependsOn、pathsAllowed、acceptance、verify。',{shared:'pending',amf:'pending',smf:'pending',verify:'pending',merge:'pending'},null],
+ ['腳本每 10 秒看依賴：shared 沒依賴 → 派 cloud agent。',{shared:'running'},null],
+ ['shared 交 handoff（Status: success）→ 狀態 handed-off。amf、smf 依賴滿足，同時派出。',{shared:'handed-off',amf:'running',smf:'running'},null],
+ ['smf 的 agent 被 OOM 殺掉沒交 handoff → 腳本代寫 smf-failure.md，failureMode=oom。',{amf:'handed-off',smf:'error'},1],
+ ['新錯誤出現 → 腳本 exit 1，把回合交回 planner。planner 決定縮小範圍重派 smf。',{smf:'running'},1],
+ ['smf 完成。verifier 跑程式，把 worker 自評的 unit-test-verified 覆寫成自己的判定。',{smf:'handed-off',verify:'handed-off'},null],
+ ['合併也是一個任務，由 merge worker 做。全部完成 → exit 0。跑滿 3600 秒則 exit 100，提交狀態後重啟續跑。',{merge:'handed-off'},0]];
+const SC={pending:'var(--bg)',running:C.blue,'handed-off':C.green,error:C.red};
+let ost=0,ostate={};
+const drawO=()=>{let s=mk;const P={};OT.forEach(t=>P[t[0]]=t);
+ OT.forEach(([n,x,y,dep])=>dep.forEach(d=>{const p=P[d];s+=arr(`M${p[1]+140} ${p[2]+30}C${p[1]+180} ${p[2]+30} ${x-40} ${y+30} ${x-4} ${y+30}`)}));
+ OT.forEach(([n,x,y])=>{const st=ostate[n]||'pending';s+=`<g class="${st==='running'?'pulse':''}">`+box(x,y,140,60,SC[st],st==='pending'?'currentColor':SC[st],n,st)+'</g>'});
+ s+=`<rect x="40" y="215" width="920" height="110" rx="12" fill="none" stroke="currentColor" stroke-opacity=".3" stroke-dasharray="6 5"/><text x="60" y="242" font-size="14" font-weight="800" fill="currentColor">磁碟上的真相（git 追蹤）</text>`;
+ ['plan.json（planner 寫）','state.json（腳本寫）','handoffs/*.md','attention.log'].forEach((f,k)=>{s+=box(60+k*225,258,205,48,k==1?C.violet:'var(--bg)',C.violet,f)});
+ $('osvg').innerHTML=s};
+const stepO=()=>{if(ost>=OS.length){ost=0;ostate={}}const [say,ch]=OS[ost];Object.assign(ostate,ch);$('osay').textContent=(ost+1)+'／'+OS.length+'　'+say;ost++;drawO()};
+let orun=0;
+$('ostep').onclick=()=>{orun++;stepO()};
+$('oreset').onclick=()=>{orun++;ost=0;ostate={};drawO();$('osay').textContent='按「播放一輪」。'};
+$('ogo').onclick=async()=>{const id=++orun;ost=0;ostate={};for(let k=0;k<OS.length;k++){if(id!==orun)return;stepO();await sleep(1700)}};
+drawO();
+rows('exit',[['0',seg(1,1,C.green,'全部完成')],['1',seg(1,1,C.amber,'有新錯誤 → 換 planner 決定')],['100',seg(1,1,C.blue,'跑滿 1 小時 → 存檔重啟')]],'3em');
+rows('fail',[['cap-hit',seg(1,1,C.amber,'跑太久 → 縮小範圍重試')],['oom',seg(1,1,C.amber,'exit 137 → 縮小範圍重試')],['network-drop',seg(1,1,C.blue,'原樣重試')],['tool-error',seg(1,1,C.violet,'換模型重試')],['unknown',seg(1,1,C.red,'重試一次後放棄')]],'7.5em');
+rows('ver',[['worker 自評',seg(3,5,C.amber,'unit-test-verified')],['verifier 判定',seg(5,5,C.green,'以 verifier 為準（5 種 enum）')]],'7em');
+
+/* hooks */
+const HM=[['ralph-loop','agent 說「完成」才停',[['agent 回覆',''],['capture-response','找 <promise>完成</promise>'],['stop hook','有 done 檔？到上限？'],['followup','iteration+1，原 prompt 再送一次']],'agent 回覆後，afterAgentResponse 找 promise 標記；stop hook 若沒看到 done 檔又沒到 max_iterations，就回 followup_message 把同一個 prompt 再丟一次。停不停由 agent 自己宣稱決定。'],
+['advisor','改過檔又沒諮詢就不准停',[['改檔','afterFileEdit 建 pending 標記'],['想結束','stop hook 觸發'],['檢查','pending 還在？最後一字是「?」嗎？'],['followup','[Advisor] 先找 advisor 再收工']],'任何改檔都會建 pending 標記；advisor subagent 結束時（subagentStop＋matcher）清掉。stop 時標記還在就推一把，最多 3 次（loop_limit）。若 agent 最後在問使用者，就不打擾。']];
+let hi=0;
+$('htabs').innerHTML=HM.map((h,i)=>`<button style="--c:var(--green)" data-i="${i}" aria-pressed="${i==0}">${h[0]}：${h[1]}</button>`).join('');
+const drawH=(i,lit)=>{const [n,,st,say]=HM[i];let s=mk;st.forEach(([a,b],k)=>{const x=20+k*245;s+=box(x,70,210,70,k<lit?(k==3?C.red:C.green):'var(--bg)',k==3?C.red:C.green,a,b)+(k?arr(`M${x-33} 105H${x-4}`):'')});
+ s+=`<path d="M860 142 C860 220 130 220 125 146" fill="none" stroke="${C.red}" stroke-width="2.5" marker-end="url(#ah)" ${lit>=4?'class="flow"':'stroke-opacity=".25"'}/><text x="500" y="235" text-anchor="middle" font-size="13" fill="currentColor">${i?'loop_limit: 3':'loop_limit: null（只靠 max_iterations）'}</text>`;
+ $('hsvg').innerHTML=s;$('hsay').textContent=say};
+$('htabs').onclick=e=>{const b=e.target.closest('button');if(!b)return;hi=+b.dataset.i;$('htabs').querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',x.dataset.i==hi));drawH(hi,0)};
+let hrun=0;$('hgo').onclick=async()=>{const id=++hrun;for(let k=0;k<=4;k++){if(id!==hrun)return;drawH(hi,k);await sleep(650)}};
+drawH(0,0);
+
+/* memory */
+$('msvg').innerHTML=mk+box(10,80,150,60,'var(--bg)','currentColor','每回合結束','stop hook')+arr('M162 110H196')+box(200,80,170,60,C.teal,C.teal,'計數','≥10 回合 且 ≥120 分')+arr('M372 110H406')+box(410,80,170,60,C.violet,C.violet,'只讀新 transcript','mtime index')+arr('M582 110H616')+box(620,80,170,60,C.amber,C.amber,'就地更新','去重，每段 ≤12')+arr('M792 110H826')+box(830,50,160,50,C.green,C.green,'AGENTS.md')+box(830,120,160,50,'var(--bg)','currentColor','固定句：沒更新')+`<text x="285" y="175" text-anchor="middle" font-size="12" fill="currentColor" opacity=".7">沒達門檻 → 什麼都不做</text>`;
+
+/* others */
+const OL=[['orchestrate','green','planner／worker／verifier 樹，腳本＋JSON 狀態驅動。plan 與 state 各有 schema。'],
+['advisor','green','改檔後、收工前強制諮詢更強的模型；stop hook ＋ pending 標記。'],
+['continual-learning','green','stop hook 計數，定期把 transcript 精煉進 AGENTS.md。'],
+['cursor-team-kit','green','verify-this：baseline／treatment 資料夾，VERIFIED／NOT VERIFIED／INCONCLUSIVE 三值。loop-on-ci、control-cli／ui。'],
+['thermos','blue','正確性／安全 與 程式品質 兩個 reviewer 平行，同一份由父 agent 先收集好的 diff，最後合併去重。'],
+['cursor-sdk','blue','錯誤分兩軸：啟動失敗可重試；跑完但 error 不盲目重試。'],
+['agent-compatibility','blue','4 個只讀快模型 agent 檢查 repo 能否被 agent 啟動、驗證；分數用固定公式。'],
+['dyl-stack','blue','pstack 上的另一個路由；failure-lessons：錯誤 → 產生的閘門。'],
+['cli-for-agent','blue','給 agent 用的 CLI 設計：非互動、--dry-run、冪等、錯誤附正確範例。'],
+['ralph-loop','amber','stop hook 重餵同一個 prompt，直到 agent 輸出 promise 標記。'],
+['create-plugin','amber','scaffold 與品質規則；驗證在 repo 腳本。'],
+['pr-review-canvas','amber','依重要性分組呈現 diff；可參考交付報告排序。'],
+['teaching','line','學習計畫與回顧。'],['docs-canvas','line','文件畫布。'],['grok-voice','line','語音功能。'],['origin-apps','line','Origin API；「端點別憑記憶寫，先讀 spec」。']];
+$('olist').innerHTML=OL.map(([n,c,d])=>`<div class="card" style="border-left:6px solid ${C[c]}"><h3>${n}</h3><p class="note">${esc(d)}</p></div>`).join('');
+
+/* auto design map */
+const N=[['interview',40,60,'訪談',1],['index',190,60,'建索引',0],['codemap',330,60,'程式碼地圖',0],['test_dev',470,60,'寫測試',1],['code_dev',610,60,'寫程式',1],['testing',750,60,'跑測試',0],['adversary',750,200,'加考',1],['intent',890,200,'需求審查',2],['deliver',890,60,'交付',0],['refine',470,200,'檢討',1]];
+const B={
+engine:['engine（整個引擎）',[['blue','orchestrate：plan／state 分兩份 schema','圖的定義與 journal 分開，各自驗證；state 只由程式寫。'],['green','exit code 協定 0／1／100','完成／需要決定（走 refine 或人）／存檔續跑。'],['amber','failureMode → 重試表','逾時、空輸出、被過濾擋、跑完但錯，各自一種策略，兩次後交人。'],['violet','worker.md 前言','每個 claude -p 節點共用：不問人、標準以 kickoff 為準。']]],
+interview:['interview',[['blue','pstack in-your-own-words／sharpen','開工前把目標複述一遍，凍結成可證偽的完成條件。'],['green','figure-it-out Phase A','完成條件寫成可檢查的 predicate，之後不准放寬。']]],
+index:['index',[['blue','agent-compatibility','先檢查目標 repo 能不能被 agent 啟動與驗證，再開工。'],['amber','MCP 元件','第三方 MCP 可接成工具，但你的實驗顯示「程式查好給 AI」較好。']]],
+codemap:['codemap',[['blue','thermos：父 agent 先收集 bundle','由程式收集 diff 與相關檔，所有下游節點共用同一份，少翻檔。']]],
+test_dev:['test_dev',[['green','test-behavior-not-implementation','測試斷言使用者看得到的行為。'],['amber','注意','第 6 輪：疊「補刁鑽測試」agent 只增加寫錯的測試。']]],
+code_dev:['code_dev',[['green','orchestrate pathsAllowed／pathsForbidden','FanOut 每個模組限定可改路徑，減少合併衝突。'],['blue','handoff 的 Measurements','宣稱的數字由程式重跑比對，差 10% 以上記 attention。']]],
+testing:['testing',[['green','verify-this 三值判定','VERIFIED／NOT VERIFIED／INCONCLUSIVE；INCONCLUSIVE 不算過，走環境修復而非 refine。'],['blue','swarm：gap 不算過','少了某個模組的結果就是缺口，不能當綠燈。']]],
+adversary:['adversary',[['green','interrogate','每個發現附指令與輸出，程式重跑重現才送 refine。'],['blue','thermos','兩個正交視角平行（正確性、可維護性），依 file:line 去重。']]],
+intent:['intent（需求審查）',[['green','orchestrate verifier','跑程式，不讀 diff；每條需求 met／not met；覆寫 worker 自評。'],['green','advisor dirty bit','上次審查後改過檔 → 必須再審才能交付。'],['blue','thermos 先獨立再看別人','需求審查先做完自己的判定，再看 adversary 的發現。']]],
+deliver:['deliver',[['blue','show-me-your-work','交付包附決策 TSV，證據只放指標；別家模型讀軌跡寫 Attention。'],['amber','pr-review-canvas','報告依重要性排序：核心邏輯 → 接線 → 樣板。'],['green','cli-for-agent 冪等','對外動作帶 op-id，重跑印「已完成」。']]],
+refine:['refine',[['green','continual-learning','lesson 檔分段、每段上限 12、就地去重、只處理新 journal。'],['blue','pstack correct','同類錯誤兩次 → 變成閘門（lint、檢查、驗收條件），不是再加一段文字。'],['blue','fresh subagent','每次修正都開新 session，帶原 brief 與上一輪報告。']]]};
+let sel='engine';
+const drawFG=()=>{const P={};N.forEach(n=>P[n[0]]=n);
+ const bx=([k,x,y,t,a])=>{const f=a==1?C.amber:a==2?'none':'var(--bg)',s=a==2?C.green:a==1?C.amber:'currentColor',on=k===sel||(k==='intent'&&sel==='intent');return `<g data-k="${k}" style="cursor:pointer" tabindex="0" role="button" aria-label="${k}"><rect x="${x-62}" y="${y-24}" width="124" height="48" rx="10" fill="${f}" stroke="${on?C.red:s}" stroke-width="${on?5:2.5}" ${a==2?'stroke-dasharray="6 4"':''}/><text x="${x}" y="${y-2}" text-anchor="middle" font-size="14" font-weight="800" fill="${a==1?'#111':'currentColor'}">${k}</text><text x="${x}" y="${y+15}" text-anchor="middle" font-size="12" fill="${a==1?'#111':'currentColor'}" opacity=".8">${t}</text></g>`};
+ const ln=(d,r,lab,lx,ly)=>`<path d="${d}" fill="none" stroke="${r?C.red:'currentColor'}" stroke-width="2.2" marker-end="url(#ah)" class="flow"/>`+(lab?`<text x="${lx}" y="${ly}" font-size="12" fill="${r?C.red:'currentColor'}" text-anchor="middle">${lab}</text>`:'');
+ $('fg').innerHTML=mk+ln('M102 60H126')+ln('M252 60H266')+ln('M392 60H406')+ln('M532 60H546')+ln('M672 60H686')+ln('M812 60H826')+ln('M760 84V174','',"加考",785,130)+ln('M812 200H826')+ln('M890 176V86','',"ok",905,130)+ln('M688 200H534',1,"抓到 bug",610,190)+ln('M740 84 Q700 150 532 190',1,"failed",660,128)+ln('M890 224 Q890 280 600 270 Q480 262 470 226',1,"gap",700,282)+
+ `<g data-k="engine" style="cursor:pointer" tabindex="0" role="button" aria-label="engine"><rect x="-20" y="230" width="190" height="44" rx="10" fill="${C.blue}" stroke="${sel==='engine'?C.red:C.blue}" stroke-width="${sel==='engine'?5:2}"/><text x="75" y="257" text-anchor="middle" font-size="14" font-weight="800" fill="var(--on)">engine（引擎本身）</text></g>`+N.map(bx).join('');
+ const [t,items]=B[sel];$('nodet').textContent=t;$('nodeb').innerHTML=items.map(([c,a,b])=>`<div style="--c:${C[c]}"><b>${esc(a)}</b><span>${esc(b)}</span></div>`).join('')};
+const pick=e=>{const g=e.target.closest('[data-k]');if(g){sel=g.dataset.k;drawFG()}};
+$('fg').addEventListener('click',pick);$('fg').addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();pick(e)}});
+drawFG();
+rows('rank',[['typed handoff',seg(10,10,C.green,'節點輸出固定段落＋enum，程式路由')],['審查附可重跑指令',seg(9.5,10,C.green,'interrogate／verifier：沒重現就丟')],['dirty bit 閘門',seg(9,10,C.green,'改檔後未審 → 不准交付')],['失敗分類重試',seg(8.5,10,C.green,'failureMode 表 ＋ 代寫失敗單')],['lesson 上限去重',seg(8,10,C.blue,'每段 ≤12、就地更新、升級成閘門')],['worker 前言',seg(7.5,10,C.blue,'pstack worker.md')],['三值判定',seg(7,10,C.blue,'INCONCLUSIVE ≠ 過')],['block manifest schema',seg(6.5,10,C.blue,'additionalProperties:false ＋ 跨檔驗證')],['決策 TSV',seg(5.5,10,C.amber,'show-me-your-work')],['TLA+ 驗轉移表',seg(4.5,10,C.amber,'statechart')]],'10em');
+const NO=[['用 markdown 讓模型挑路線','pstack 的路由是模型讀 playbook 決定。你第 3–4 輪已量到：agent 自己選會跳過「看似可選」的步驟。引擎維持程式路由。'],
+['agent 自己宣稱完成','ralph-loop 的 promise 標記。完成要由程式檢查測試與需求條件。'],
+['多模型面板當預設','arena、跨廠商裁判在 Cursor 很方便；你第 6 輪顯示三選一與投票沒變好、只更貴。只留給架構決策。']];
+$('nolist').innerHTML=NO.map(([a,b])=>`<div class="card" style="border-left:6px solid var(--red)"><h3>${esc(a)}</h3><p class="note">${esc(b)}</p></div>`).join('');
+}
+</script>
+</body>
+</html>
