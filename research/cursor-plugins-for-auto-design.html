@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Cursor plugin 研究</title>
-<meta name="claude:search" content="圖解研究 Cursor 官方 plugin 市集：plugin 的組成與 schemas、pstack 的路由與 swarm／arena／interrogate 平行模式、orchestrate 的 JSON 狀態迴圈、stop hook 迴圈、記憶更新等，並逐一對照 Auto Design 狀態機架構可以借用哪些機制。以地鐵配色、可點選的流程圖與動畫呈現。">
+<meta name="claude:search" content="圖解研究 Cursor 官方 plugin 市集：plugin 的組成與 schemas、pstack 的路由與 swarm／arena／interrogate 平行模式、orchestrate 的 JSON 狀態迴圈、stop hook 迴圈、記憶更新等，並逐一拆解每個 plugin 的關鍵技術與巧思（附原始碼位置），對照 Auto Design 狀態機架構可以借用哪些機制。以地鐵配色、可點選的流程圖與動畫呈現。">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;800&family=Noto+Sans+TC:wght@400;700;900&display=swap" rel="stylesheet">
 <style>
@@ -80,6 +80,24 @@ th{font-weight:800}
 .tree .r{color:var(--red);font-weight:800}
 @media(max-width:600px){.row{grid-template-columns:7em minmax(0,1fr)}table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;font-weight:700}}
 @media (prefers-reduced-motion:no-preference){.flow{stroke-dasharray:6 6;animation:dash 1.2s linear infinite}@keyframes dash{to{stroke-dashoffset:-12}}.pulse{animation:pl 1.6s ease-in-out infinite}@keyframes pl{50%{opacity:.35}}}
+.deep{border-radius:16px;border:1px solid var(--line);border-top:6px solid var(--c);padding:18px;margin-top:22px;background:var(--bg)}
+.deep header{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
+.deep h3{font-size:22px;margin:0}
+.deep h4{margin:0 0 6px;font-size:15px}
+.mf{display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr));gap:4px;margin:12px 0}
+.mf span{font-size:13px;font-weight:700;padding:8px 10px 8px 16px;background:var(--soft);clip-path:polygon(0 0,calc(100% - 10px) 0,100% 50%,calc(100% - 10px) 100%,0 100%,10px 50%)}
+.mf span:first-child{clip-path:polygon(0 0,calc(100% - 10px) 0,100% 50%,calc(100% - 10px) 100%,0 100%);padding-left:10px}
+@media (prefers-reduced-motion:no-preference){.mf span{animation:mfl linear infinite}@keyframes mfl{0%,22%{background:var(--c);color:var(--on)}30%,100%{background:var(--soft);color:inherit}}}
+@media(max-width:640px){.mf{grid-template-columns:1fr}.mf span,.mf span:first-child{clip-path:none;border-radius:6px;padding-left:10px}}
+.tk{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:18px;margin-top:8px}
+.it{border-left:4px solid var(--c);padding:4px 0 4px 10px;margin-bottom:10px}
+.it.k2{border-left-color:var(--violet)}
+.it b{display:block;font-size:15px}
+.it span{display:block;font-size:14px;color:var(--mute)}
+.it code{display:inline-block;font-size:12px;margin-top:2px}
+.ad{background:var(--soft);border-radius:10px;padding:10px 12px;font-size:14.5px;max-width:none}
+#dchips{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}
+#dchips a{text-decoration:none;color:var(--ink);font-size:13.5px;font-weight:600;padding:5px 11px;border-radius:99px;border:2px solid var(--c)}
 </style>
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
 </head>
@@ -98,7 +116,7 @@ th{font-weight:800}
 </div></section>
 
 <nav class="scroll" aria-label="章節">
-<a href="#anatomy" style="--c:var(--blue)">plugin 組成</a><a href="#schemas" style="--c:var(--teal)">schemas</a><a href="#pstack" style="--c:var(--amber)">pstack 路由</a><a href="#fan" style="--c:var(--violet)">平行三招</a><a href="#orch" style="--c:var(--red)">orchestrate</a><a href="#hooks" style="--c:var(--green)">stop hook 迴圈</a><a href="#memory" style="--c:var(--teal)">記憶</a><a href="#others" style="--c:var(--blue)">其他 plugin</a><a href="#map" style="--c:var(--amber)">對照 Auto Design</a><a href="#rec" style="--c:var(--green)">建議</a>
+<a href="#anatomy" style="--c:var(--blue)">plugin 組成</a><a href="#schemas" style="--c:var(--teal)">schemas</a><a href="#pstack" style="--c:var(--amber)">pstack 路由</a><a href="#fan" style="--c:var(--violet)">平行三招</a><a href="#orch" style="--c:var(--red)">orchestrate</a><a href="#hooks" style="--c:var(--green)">stop hook 迴圈</a><a href="#memory" style="--c:var(--teal)">記憶</a><a href="#others" style="--c:var(--blue)">其他 plugin</a><a href="#deep" style="--c:var(--violet)">逐一拆解</a><a href="#map" style="--c:var(--amber)">對照 Auto Design</a><a href="#rec" style="--c:var(--green)">建議</a>
 </nav>
 
 <section class="band alt" id="anatomy"><div class="wrap">
@@ -206,6 +224,15 @@ th{font-weight:800}
 <div class="legend"><span style="--c:var(--green)">高</span><span style="--c:var(--blue)">中</span><span style="--c:var(--amber)">低</span><span style="--c:var(--line)">無關</span></div>
 <div class="grid3" id="olist"></div>
 <p class="note" style="margin-top:12px">第三方 328 個幾乎全是遠端 MCP 連接器（317 個 https、1 個本機 playwright）。值得留意的工具型：playwright、contextqa（測試）、github（交付）、axiom、raygun（觀測）。</p>
+</div></section>
+
+
+<section class="band alt" id="deep"><div class="wrap">
+<h2>逐一拆解：每個 plugin 的關鍵技術與巧思</h2>
+<p class="lead">每張卡：上排是機制流程（循環亮起），左欄關鍵技術、右欄巧思，每條附原始碼位置（repo 相對路徑）。條目都對照過原始碼。</p>
+<div class="legend"><span style="--c:var(--green)">對 Auto Design 高</span><span style="--c:var(--blue)">中</span><span style="--c:var(--amber)">低</span><span style="--c:var(--line)">無關</span><span style="--c:var(--violet)">巧思</span></div>
+<div id="dchips"></div>
+<div id="dlist"></div>
 </div></section>
 
 <section class="band alt" id="map"><div class="wrap">
@@ -424,6 +451,246 @@ const NO=[['用 markdown 讓模型挑路線','pstack 的路由是模型讀 playb
 ['agent 自己宣稱完成','ralph-loop 的 promise 標記。完成要由程式檢查測試與需求條件。'],
 ['多模型面板當預設','arena、跨廠商裁判在 Cursor 很方便；你第 6 輪顯示三選一與投票沒變好、只更貴。只留給架構決策。']];
 $('nolist').innerHTML=NO.map(([a,b])=>`<div class="card" style="border-left:6px solid var(--red)"><h3>${esc(a)}</h3><p class="note">${esc(b)}</p></div>`).join('');
+/* deep catalog */
+const D=[
+{n:'pstack',c:'amber',r:'中',o:'一個路由 skill 把任務對到 22 個 playbook，步驟再呼叫 35 個工具 skill 與 24 條原則；全部是 markdown，少數地方用型別化腳本收斂判斷。',
+f:['任務','poteto-mode 挑 playbook','步驟抄進 todo','觸發 skill／原則','驗證後開 PR'],
+t:[['playbook 抄進 todo','路由後把 playbook 步驟原封抄成 todo 清單的前幾項，模型照單走，不靠記憶。','pstack/skills/poteto-mode/SKILL.md'],
+['worker.md 傳遞規則','派出任何 agent，kickoff 第一行一律是「先讀 worker.md」。只從 slash 載入的規則靠這行傳到子 agent。','pstack/skills/poteto-mode/worker.md'],
+['角色→模型規則檔','/setup-pstack 寫 pstack-models.mdc（alwaysApply），每個角色一行；缺行就用 skill 內預設。budget 一次把所有角色降一或兩階。','pstack/skills/setup-pstack/SKILL.md'],
+['watch-pr 型別化 verdict','PR 狀態全用 discriminated union；每種阻擋對應固定 exit code：衝突 2、review 3、CI 失敗 4、合併閘 6、查詢失敗 7；switch 以 never 收尾。','pstack/skills/poteto-mode/scripts/watch-pr/policy.ts:311-330'],
+['statechart 編譯管線','TLA+／Lean 先轉成 IR（Graph、Lasso、Rule），經 reach、paths、regions 等 pass，再由 mermaid／report backend 輸出。','pstack/skills/statechart/scripts/ir.ts'],
+['blast-radius 證明階梯','「安全的關鍵事實」要往下推：你說的 → 指到行 → 走過失敗路徑 → 寫腳本跑真程式 → 在 app 重現，並標出停在第幾階。','pstack/skills/blast-radius/SKILL.md']],
+k:[['/statechart 的 view 不能掩蓋錯誤','使用者可以自訂標籤與隱藏節點，但不准藏 sorry、失敗步驟、自訂公理；違反直接 exit 2。美化與正確性分離。','pstack/skills/statechart/SKILL.md'],
+['log.sh 防試算表公式注入','TSV 欄位以 = + - @ 開頭就加單引號；寫表頭用 >> 而非 >，網路磁碟誤判時只多一行表頭，不會清掉紀錄。','pstack/skills/show-me-your-work/scripts/log.sh'],
+['eval 嚴格盲測','候選看到的路徑、檔名、prompt 不准出現 eval、judge、score、arena 等字；A/B 換位置跑兩次抵銷位置偏差，並檢查贏家是否只是比較長。','pstack/skills/poteto-mode/playbooks/eval.md'],
+['no-prose 用消融實驗砍文件','規則能變成型別、lint、測試就變，刪掉原文；剩下的文字要在 A／B／C 三種條件各跑 3 次，贏不了就刪。','pstack/skills/no-prose/SKILL.md'],
+['Fable 例外條款','最貴的模型只在使用者點名或同一 brief 兩次 Opus 失敗後才上；「難」本身不算理由。成本上限寫進規則。','pstack/skills/poteto-mode/SKILL.md'],
+['autopilot 看副作用判斷卡住','巡檢時不看 agent 的狀態文字，看有沒有 push、有沒有寫 trail；超過同類任務的 stuck-after 時間就換新的。','pstack/skills/poteto-mode/playbooks/autopilot-full.md']],
+a:'借 worker.md 當節點共用前言、watch-pr 的「每種阻擋一個 exit code」、blast-radius 的證明階梯給需求審查。不要借它的模型路由。'},
+
+{n:'orchestrate',c:'green',r:'高',o:'planner 只寫 plan.json，Bun 腳本依 dependsOn 派雲端 worker／verifier，所有資訊只靠 git 上的 handoff 往上傳。',
+f:['planner 寫 plan.json','Zod 驗證＋找環','每 10 秒派可跑任務','handoff 回傳','verifier 覆寫'],
+t:[['Zod 單一來源','四種 task 用 type 區分且 .strict()；superRefine 擋重名、自我驗證、未知依賴；同一份 Zod 產生 plan／state 的 JSON Schema 給 IDE。','orchestrate/skills/orchestrate/scripts/schemas.ts:163-190'],
+['三色 DFS 找依賴環','white／gray／black 標記，遇到 gray 就是環，錯誤訊息印出整條環路。','orchestrate/skills/orchestrate/scripts/schemas.ts:339-360'],
+['reconcile 迴圈','重啟先 recoverRunning 接回在跑的任務；之後每 10 秒派出依賴滿足的 pending、清留言重送佇列、檢查 Andon。','orchestrate/skills/orchestrate/scripts/core/loop.ts:49-83'],
+['dependsOn 同時帶上下文','上游 handoff 原文被腳本貼進下游 prompt，所以依賴關係也是資訊流。','orchestrate/skills/orchestrate/references/handoffs.md:73-84'],
+['重跑 measurements','worker 自報的數字，腳本到它的分支重跑比對；容差 10%，單位不同也算不符。','orchestrate/skills/orchestrate/scripts/measurements.ts:8'],
+['SSE＋輪詢雙軌等待','run.wait() 串流和每 60 秒 getRun 輪詢競速；串流卡住時以輪詢讀到的終態為準。','orchestrate/skills/orchestrate/scripts/core/agent-manager.ts:1840-1930']],
+k:[['exit 100 是計畫內存檔','跑滿 maxRuntimeSec 先把 state 同步進 git 再 exit 100，planner 原指令重跑即可續；exit 1 只對「本輪新出現」的錯誤觸發。','orchestrate/skills/orchestrate/scripts/core/loop.ts:85-98'],
+['未替換的佔位符直接 throw','模板渲染後還有 {{x}} 就拋 PlanValidationError，半成品 prompt 永遠送不出去。','orchestrate/skills/orchestrate/scripts/core/prompts.ts:37-50'],
+['verifier 後寫者贏','verifier 一定依賴被驗任務，必定較晚完成，判定直接寫到被驗那一列；舊格式 pass 降級成最保守的 type-check-only。','orchestrate/skills/orchestrate/scripts/core/agent-manager.ts:1097-1123'],
+['身分不完整不猜','重啟時 agentId 與 runId 只有一個就標 orphaned error；state 與 plan 都 tmp＋renameSync 原子寫。','orchestrate/skills/orchestrate/scripts/core/agent-manager.ts:751-787'],
+['kickoff 去重','30 分鐘內同名且還在跑的 root 直接接手；名稱完全比對，避免 auth 誤接 auth-ui。','orchestrate/skills/orchestrate/scripts/cli/task.ts:153-167'],
+['Andon 與 Slack 只當鏡子','全樹暫停只擋新 spawn；子節點讀到的快取用 strict schema safeParse 驗；Slack 掛掉不影響正確性。','orchestrate/skills/orchestrate/scripts/core/andon.ts:111-154']],
+a:'最接近 Auto Design 的現成範本：plan／state 兩份 schema、三色 DFS 驗圖、exit 0／1／100、合成失敗單、verifier 覆寫自評、佔位符缺漏即失敗。'},
+
+{n:'advisor',c:'green',r:'高',o:'改過檔又想收工時，hook 逼主 agent 先把 briefing 交給唯讀的 advisor subagent，拿回 verdict 再決定。',
+f:['afterFileEdit 標 pending','agent 想停','stop hook 查標記','推一把：先諮詢','subagentStop 清標記'],
+t:[['四個 hook 組成狀態機','afterFileEdit 標 pending、afterAgentResponse 存回應尾段、subagentStop（matcher ^advisor-subagent$）記錄諮詢、stop 提醒。','advisor/hooks/hooks.json:4-25'],
+['綁定對話','第一個碰到 state 的 conversation_id 取得綁定，其他對話的 hook 直接退出。','advisor/hooks/lib.sh:42-61'],
+['jq 原子更新','jq 成功才 mv，失敗刪 tmp。','advisor/hooks/lib.sh:26-35'],
+['固定 verdict 格式','Verdict: proceed ｜ proceed with changes ｜ stop，加 Risks、Confidence、什麼會改變判斷。','advisor/agents/advisor-subagent.md:24-39'],
+['resume 送增量','有 advisor_agent_id 就 resume，briefing 只寫新的部分。','advisor/skills/advisor/SKILL.md:99-100']],
+k:[['結尾是「?」就不吵','agent 最後一字是問號代表在等使用者，hook 保持標記待命，使用者回答後再觸發。','advisor/hooks/stop-hook.sh:33-40'],
+['每批改動只提醒一次','提醒前先刪 pending，加上 loop_limit 3，不會無限催。','advisor/hooks/stop-hook.sh:42'],
+['改自己的狀態不算','.cursor/advisor/ 底下的寫入不觸發 pending。','advisor/hooks/mark-pending.sh:21-24'],
+['證據要原文','briefing 規定工具輸出逐字引用、刪減處標 [...]；advisor 自己讀 diff 驗證。','advisor/skills/advisor/SKILL.md:89']],
+a:'dirty bit：上次審查後有改檔就不能 deliver。refine 修完綠燈卻跳過需求審查的漏洞，用一個旗標檔就能擋。'},
+
+{n:'ralph-loop',c:'amber',r:'低',o:'stop hook 每輪結束把同一個 prompt 再丟回去，直到 agent 輸出約定的 <promise> 或用完次數。',
+f:['agent 回覆','抓 <promise>','stop hook 判斷','iteration+1','同 prompt 再送'],
+t:[['兩個 hook 分工','afterAgentResponse 只偵測 promise 並 touch done 旗標；stop 只決定續或停。','ralph-loop/hooks/hooks.json:4-14'],
+['狀態放 frontmatter','scratchpad.md 的 YAML 存 iteration、max_iterations、completion_promise，本文就是 prompt。','ralph-loop/skills/ralph-loop/SKILL.md:18-28'],
+['promise 正規化比對','perl 非貪婪抓標籤、去頭尾空白、壓連續空白，再完全比對。','ralph-loop/hooks/capture-response.sh:40-44']],
+k:[['壞檔就停','iteration 或 max 不是數字就刪 state 結束，不會無限迴圈。','ralph-loop/hooks/stop-hook.sh:31-41'],
+['tmp.$$＋mv','檔名帶 PID，寫一半崩潰不會留下壞狀態。','ralph-loop/hooks/stop-hook.sh:68-70'],
+['刪檔即取消','state 不存在時兩個 hook 都 exit 0，取消只要刪檔。','ralph-loop/hooks/stop-hook.sh:20-22'],
+['loop_limit: null','關掉 Cursor 內建上限，改由自己的 max_iterations 控制。','ralph-loop/hooks/hooks.json:12']],
+a:'不要借「agent 自己宣告完成」。可借偵測與控制分離、計數加硬上限、壞檔就停。'},
+
+{n:'continual-learning',c:'green',r:'高',o:'stop hook 累積夠多回合與時間後，觸發 subagent 增量掃 transcript，把反覆出現的偏好與事實就地寫進 AGENTS.md。',
+f:['每回合 stop','計數＋去重','達門檻','只讀新 transcript','就地更新 ≤12 條'],
+t:[['四條件同時成立才觸發','本輪有計數、≥10 回合、距上次 ≥120 分鐘、transcript mtime 前進。','continual-learning/hooks/continual-learning-stop.ts:211-219'],
+['試用模式','24 小時內門檻降到 3 回合、15 分鐘，新使用者很快看到效果。','continual-learning/hooks/continual-learning-stop.ts:162-205'],
+['增量索引','只看 index 沒有或 mtime 較新的 transcript，順手清掉已刪檔的條目。','continual-learning/agents/agents-memory-updater.md:20-30'],
+['固定兩段、各 ≤12 條','只准寫偏好與工作區事實兩段，就地更新並語意去重。','continual-learning/agents/agents-memory-updater.md:17-39']],
+k:[['generation_id 去重','同一個 generation 重複觸發 hook 直接回 {}。','continual-learning/hooks/continual-learning-stop.ts:151-155'],
+['loop_count === 0 才計數','自己發出的學習 follow-up 不算使用者回合，不會自我觸發。','continual-learning/hooks/continual-learning-stop.ts:137-139'],
+['永不擋 session','任何例外都輸出 {} 並 exit 0；狀態壞就逐欄回預設值。','continual-learning/hooks/continual-learning-stop.ts:239-243'],
+['固定「無事」句','沒值得寫的就精確輸出 No high-signal memory updates.，程式能判斷。','continual-learning/agents/agents-memory-updater.md:32']],
+a:'lesson 檔照抄：固定分段、每段上限、就地去重、只處理新 journal、固定的無更新句；由程式依門檻觸發整理節點。'},
+
+{n:'thermos',c:'blue',r:'中',o:'同一份 diff 同時交給兩個背景 subagent：一個抓 bug 與安全，一個做極嚴格的品質審查，主 agent 去重合成。',
+f:['父 agent 收集 diff','同訊息派兩個','正確性／安全','品質／結構','重疊加權合成'],
+t:[['先收集再審','父 agent 平行跑 shell 與 explore 收 git diff 與完整檔案，subagent 只吃帶標籤的區段。','thermos/agents/thermo-nuclear-review-subagent.md:8-28'],
+['rubric 與 agent 分離','agent 載入 skill 當 rubric，載不到時有降級版。','thermos/agents/thermo-nuclear-code-quality-review-subagent.md:12-13'],
+['1k 行硬門檻','PR 把檔案推過 1000 行預設是阻擋；還要主動找能讓整個分支消失的重構（code judo）。','thermos/skills/thermo-nuclear-code-quality-review/SKILL.md:27-38']],
+k:[['先獨立審再看別人','審完才讀 BugBot 與人的留言，引用時標來源。','thermos/skills/thermo-nuclear-review/SKILL.md:43-50'],
+['不准留未完成的研究','不能寫「如果後端有處理就沒事」，有權限就自己查。','thermos/skills/thermo-nuclear-review/SKILL.md:49'],
+['防過度報告','低優先度報成 High 會讓人不再信任，優先度要準。','thermos/skills/thermo-nuclear-review/SKILL.md:38-40'],
+['只看 diff','既有程式碼的問題不報。','thermos/skills/thermo-nuclear-review/SKILL.md:15-18']],
+a:'adversary 可拆兩個正交視角並共用程式收集的 bundle；需求審查先獨立判定再看 adversary 的發現。'},
+
+{n:'cursor-team-kit',c:'green',r:'高',o:'Cursor 內部團隊的工作流包：證據驗證、CI 迴圈、驅動 CLI／UI 的 harness、清 slop、從聊天萃取偏好。',
+f:['主張改成可證偽','baseline','treatment','比對原始 artifact','三值判定'],
+t:[['verify-this 證據協定','主張改寫成條件、指標、門檻；baseline 與 treatment 用同一指令；只能輸出 VERIFIED／NOT VERIFIED／INCONCLUSIVE。','cursor-team-kit/skills/verify-this/SKILL.md:21-57'],
+['loop-on-ci 以 gh pr checks 為準','它涵蓋 PR 上所有 check，gh run list 只有 GHA；先看現況再 --watch --fail-fast。','cursor-team-kit/skills/loop-on-ci/SKILL.md:12-32'],
+['control-cli','tmux capture-pane／send-keys 或 PTY，一次一個動作，等到具體畫面才下一步。','cursor-team-kit/skills/control-cli/SKILL.md:18-92'],
+['control-ui 走 CDP','connectOverCDP 後用穩定 selector 找頁面，找不到就列出全部，不猜。','cursor-team-kit/skills/control-ui/SKILL.md:44-100'],
+['workflow-from-chats','偏好拆成 trigger、step、rule、stop、evidence、confidence 加四級信心，再決定產出 skill、rule、doc 或不產出。','cursor-team-kit/skills/workflow-from-chats/SKILL.md:19-39']],
+k:[['INCONCLUSIVE 不硬判','沒有有效 baseline 或有混淆因素就回 INCONCLUSIVE；明確的 NOT VERIFIED 也是有價值的結果。','cursor-team-kit/skills/verify-this/SKILL.md:57-74'],
+['每次 push 重查整組 check','check 集合本身會變；與 PR 無關且 main 已修的失敗就 merge main。','cursor-team-kit/skills/loop-on-ci/SKILL.md:42-44'],
+['確定性等待','不用 sleep，真要 sleep 要說原因；座標點擊前必須剛截過圖。','cursor-team-kit/skills/control-cli/SKILL.md:105'],
+['exhaustive switch 規則','union 加新變體，沒處理的 switch 編譯期就報錯。','cursor-team-kit/rules/typescript-exhaustive-switch.mdc:6']],
+a:'testing 與需求審查直接用 verify-this：baseline／treatment 資料夾加三值判定，INCONCLUSIVE 走環境修復而不是 refine。'},
+
+{n:'cursor-sdk',c:'blue',r:'中',o:'@cursor/sdk 的使用規格：三種呼叫模式、兩類失敗、能力探測、重試；orchestrate 的派工層建在它上面。',
+f:['Agent.create','send','串流','成功／status:error','只重試可重試的'],
+t:[['三種呼叫','Agent.prompt 一次性、create＋send 多輪、resume 跨行程續接。','cursor-sdk/skills/cursor-sdk/SKILL.md:51-114'],
+['兩類失敗分開','拋 CursorAgentError 是沒啟動；result.status=error 是跑了但失敗。','cursor-sdk/skills/cursor-sdk/SKILL.md:124-145'],
+['能力探測','先 run.supports("cancel"|"stream")，不支援再查 unsupportedReason。','cursor-sdk/skills/cursor-sdk/SKILL.md:159-168'],
+['依 isRetryable 重試','只重試網路與限流，最多 3 次、指數退避加 jitter；create 是 lazy，重試包在 send。','cursor-sdk/skills/cursor-sdk/references/error-handling.md:106-127']],
+k:[['status:error 不盲目重試','token 已花、方向已定，重來多半重蹈覆轍，雲端還會開出重複 PR。','cursor-sdk/skills/cursor-sdk/references/error-handling.md:132-138'],
+['先記 ID 再串流','run.id 與 agentId 在開始串流前寫 log，卡住時才查得到。','cursor-sdk/skills/cursor-sdk/SKILL.md:205'],
+['忘了 cloud: 會默默跑本機','沒有錯誤訊息，所以 runtime 一律明寫。','cursor-sdk/skills/cursor-sdk/SKILL.md:120-122'],
+['祕密放 header','雲端 MCP 的 header 由後端代理遮蔽，不進 VM；stdio 的 env 會進 VM。','cursor-sdk/skills/cursor-sdk/references/mcp.md:19-77']],
+a:'把 claude -p 的失敗分兩軸：起不來可自動重試；跑完但錯就送 refine 或人。spawn 前先寫 session id 進 journal。'},
+
+{n:'agent-compatibility',c:'blue',r:'中',o:'四個唯讀快模型 agent 各評一項（掃描、冷啟動、驗證迴圈、文件可信度），加權成一個分數與修正清單。',
+f:['確定性掃描','冷啟動','驗證迴圈','文件可信度','0.7／0.3 加權'],
+t:[['一項檢查一個 agent','明文禁止把四項塞進同一個 prompt。','agent-compatibility/skills/check-agent-compatibility/SKILL.md:14-18'],
+['加權公式','確定性分數 0.7，三項行為分數平均 0.3。','agent-compatibility/skills/check-agent-compatibility/SKILL.md:19-24'],
+['錨點評分','每項有 93、84、68、27、12 錨點，再依證據微調。','agent-compatibility/agents/startup-review.md:25-31'],
+['第一行固定格式','X Score: N/100，接著摘要與 Problems，父 agent 好解析。','agent-compatibility/agents/compatibility-scan-review.md:27-39']],
+k:[['偏好非整十分數','傾向給 81、85、92 而非 80、90，避免懶惰分桶。','agent-compatibility/agents/docs-reliability-review.md:28'],
+['工具壞不算 repo 的錯','掃描器跑不起來要分開說明，不扣分；宣稱不可用前兩條路都要真試過。','agent-compatibility/agents/compatibility-scan-review.md:18-40'],
+['不從表象判定失敗','lockfile、被佔的 port、HTTP 沒回應都不算啟動失敗，要真的跑過。','agent-compatibility/agents/startup-review.md:23-48']],
+a:'index 前加「這個 repo 能不能被 agent 啟動與驗證」的預檢；評分用確定性為主、agent 判斷為輔加錨點。'},
+
+{n:'dyl-stack',c:'blue',r:'中',o:'疊在 pstack 上的個人層：薄路由、overlay playbook、硬閘門，外加 Figma→UI 的視覺評審迴圈。',
+f:['dyl-mode 路由','讀 pstack 共用 playbook','再讀 overlay','硬閘門','review ≤4 輪'],
+t:[['薄路由＋委派','原則與 playbook 都到 pstack 讀，不複製一份。','dyl-stack/skills/dyl-mode/SKILL.md:18-44'],
+['overlay 解析','同名 playbook 先讀共用版再讀 overlay，衝突時 overlay 贏。','dyl-stack/skills/dyl-mode/SKILL.md:46-53'],
+['收集一次再扇出','diff 寫成檔，一則訊息同時啟動多個 reviewer，去重壓成 ≤7 條。','dyl-stack/skills/dyl-review/SKILL.md:33-71'],
+['視覺評審 rubric','baseline／treatment 目錄，7 列任一 Fail 就是 NOT VERIFIED。','dyl-stack/skills/build-figma/references/visual-judge.md:7-26']],
+k:[['失敗教訓對到閘門','每個閘門都註明是哪次失敗催生的。','dyl-stack/skills/build-figma/references/failure-lessons.md:7-13'],
+['症狀修補黑名單','?.、吞錯 catch、as any、retry／sleep、.skip、更新 snapshot，都要先寫「Root cause: X because Y」。','dyl-stack/skills/dyl-mode/SKILL.md:66'],
+['迭代上限','review 到綠最多 4 輪，超過標 capped 並 blocked，絕不報 merge-ready。','dyl-stack/skills/dyl-ready-pr/SKILL.md:51-69'],
+['防路由迴圈','review worker 用 generalPurpose，因為 dyl-agent 會把 review 路由回同一個 skill。','dyl-stack/skills/dyl-review/SKILL.md:43']],
+a:'lesson 寫成「失敗 → 閘門」；refine 前要求寫出 root cause；症狀修補清單可以變成 diff 檢查。'},
+
+{n:'cli-for-agent',c:'blue',r:'中',o:'讓 agent 能無頭、可重試、可組合地呼叫的 CLI 設計準則。',
+f:['全用 flag','分層 --help','錯誤附範例','冪等＋dry-run','輸出 key: value'],
+t:[['先非互動','所有輸入都能用 flag 給，缺才退回互動。','cli-for-agent/skills/cli-for-agents/SKILL.md:15-21'],
+['分層 help 附範例','每個子命令自己的 --help 帶真實範例。','cli-for-agent/skills/cli-for-agents/SKILL.md:23-43'],
+['錯誤帶正確呼叫','缺 flag 立刻結束並印正確用法與下一步。','cli-for-agent/skills/cli-for-agents/SKILL.md:51-59']],
+k:[['context 預算','沒用到的子命令不佔 context。','cli-for-agent/skills/cli-for-agents/SKILL.md:25-26'],
+['機器可讀輸出','id、url、duration 用 key: value，下一步好串。','cli-for-agent/skills/cli-for-agents/SKILL.md:74-83']],
+a:'Auto Design 的 resume／refine CLI 照做：--dry-run、重跑冪等、輸出 run id。'},
+
+{n:'create-plugin',c:'amber',r:'低',o:'scaffold 與 review 兩個 skill、一個唯讀 architect agent、一條常駐品質規則。',
+f:['architect 出方案','scaffold 落地','規則守門','CI 驗證'],
+t:[['唯讀 architect','readonly:true、model:inherit，只建議不改檔。','create-plugin/agents/plugin-architect.md:4-5'],
+['常駐品質規則','編輯 plugin 時 alwaysApply 規則一直在 context。','create-plugin/rules/plugin-quality-gates.mdc:2-15']],
+k:[['能用預設就不寫路徑','只在非預設時宣告，少一種壞引用。','create-plugin/skills/create-plugin-scaffold/SKILL.md:44-61'],
+['作者端先擋 ..','與 CI 的路徑逃逸檢查同一條規則。','create-plugin/rules/plugin-quality-gates.mdc:11']],
+a:'無直接關聯；「同一條規則在作者端與 CI 各擋一次」可參考。'},
+
+{n:'pr-review-canvas',c:'amber',r:'低',o:'把 PR diff 依審閱價值重排成 Canvas，而不是照檔案樹。',
+f:['核心邏輯','接線','樣板','偽碼鏡像','新舊路徑並排'],
+t:[['三層排序','核心邏輯給完整 diff、接線精簡、樣板只列檔名與統計。','pr-review-canvas/skills/pr-review-canvas/SKILL.md:25-33'],
+['新舊路徑並排','用具體輸入走一遍新舊兩條路，標出分歧點。','pr-review-canvas/skills/pr-review-canvas/SKILL.md:41-45']],
+k:[['沒有 PR 連結就停','禁止猜分支或退回本地 diff。','pr-review-canvas/skills/pr-review-canvas/SKILL.md:23'],
+['callout 稀缺','Subtle／Breaking／Race 只留給真正棘手處。','pr-review-canvas/skills/pr-review-canvas/SKILL.md:47-51']],
+a:'deliver 報告照這個順序排，讓人十秒看出方向。'},
+
+{n:'grok-voice',c:'line',r:'無關',o:'realtime 語音、聽寫、朗讀、除錯四個 skill；除錯靠 dev-only 日誌當耳朵。',
+f:['開 mic 緩衝','連 wss','VAD','播放 delta','NDJSON 日誌'],
+t:[['臨時 token','後端 mint client_secret，瀏覽器以 websocket subprotocol 傳。','grok-voice/skills/add-voice/SKILL.md:36-39'],
+['症狀→日誌簽名→修正表','例：play_state=suspended 代表 AudioContext 沒在手勢內建立。','grok-voice/skills/debug-voice/SKILL.md:171-184']],
+k:[['先開 mic 再連線','開頭幾個字不會被切掉。','grok-voice/skills/add-voice/SKILL.md:49'],
+['一次修一件事','重測才知道哪個修正有效，確認後回寫成表格列。','grok-voice/skills/debug-voice/SKILL.md:168-197']],
+a:'無直接關聯；「症狀→日誌簽名→修正」表可用在分類 claude -p 失敗。'},
+
+{n:'origin-apps',c:'line',r:'無關',o:'Cursor Origin API 的 skill：以即時規格為準，並規劃 GitHub App 移植。',
+f:['llms.txt 索引','openapi 合約','本地 grep','五條先查規則'],
+t:[['規格分層取用','llms.txt 當索引、openapi.yaml 當合約，大檔存本地只 grep 需要的段。','origin-apps/skills/origin-api/SKILL.md:20-30'],
+['欄位五分類','payload 內、envelope、要額外讀、可計算、缺失。','origin-apps/skills/port-github-app-to-origin/SKILL.md:84-89']],
+k:[['同名只是候選','比對參數與欄位才算 match。','origin-apps/skills/port-github-app-to-origin/SKILL.md:70-73'],
+['三份 manifest 版本綁定','靠 validate-plugins 的版本一致檢查。','scripts/validate-plugins.mjs:119-145']],
+a:'無直接關聯；codemap 可借「同名只是候選，要比對簽名」。'},
+
+{n:'docs-canvas／teaching',c:'line',r:'無關',o:'docs-canvas 是 placeholder；teaching 是學習路徑與回顧兩個極簡 skill。',
+f:['讀 .d.ts','Overview','TOC','Body'],
+t:[['以 .d.ts 當元件真相','先讀 canvas SDK 型別再用元件，不猜。','docs-canvas/skills/docs-canvas/SKILL.md:21-23'],
+['固定段落模板','Trigger、Workflow、Tools、Guardrails、Output。','teaching/skills/create-learning-path/SKILL.md:8-34']],
+k:[['先佔位讓入口找得到','skill 還沒寫完先上架，marketplace 查詢才發現得到。','docs-canvas/skills/docs-canvas/SKILL.md:16-19']],
+a:'無直接關聯。'},
+
+{n:'schemas',c:'teal',r:'中',o:'plugin 與 marketplace 兩層封閉 JSON Schema，同一份給 CI 驗證，也給多個 client 篩選。',
+f:['name 正規式','元件指標','minClientVersions','additionalProperties:false'],
+t:[['封閉物件','根層 additionalProperties:false，只有 name 必填。','schemas/plugin.schema.json:7-8'],
+['元件路徑多型','skills 等可字串或陣列；hooks 可路徑或物件；mcpServers 可混合陣列。','schemas/plugin.schema.json:73-95'],
+['variables 也是 schema','用 JSON Schema 描述設定表單，值以 ${VAR} 填入 MCP。','schemas/plugin.schema.json:96-113']],
+k:[['用 "never" 取代刪除','同一個 plugin 可以只給 Grok Bot，不用拆 repo。','schemas/plugin.schema.json:143-164'],
+['棄用 id 保留','sand 標為 grokbot 的舊名，新舊 client 都能讀。','schemas/plugin.schema.json:149-151'],
+['新 client 免改 schema','additionalProperties 套同一條版本規則。','schemas/plugin.schema.json:154-157'],
+['semver 排除前導 0','(0|[1-9]\\d*) 擋掉 01.2.3。','schemas/plugin.schema.json:168']],
+a:'block manifest 照做：封閉 schema、能力以 runtime→版本或 never 表示。'},
+
+{n:'validate-plugins.mjs',c:'teal',r:'中',o:'CI 用 Ajv 依 schema 驗證，再做 schema 管不到的跨檔一致性。',
+f:['讀 marketplace','解析 source','Ajv 驗','名字一致','版本一致'],
+t:[['Ajv allErrors','一次列出全部錯誤，並驗 uri／email 格式。','scripts/validate-plugins.mjs:21-25'],
+['名稱雙向一致','市集的 name 必須等於 plugin.json 的 name。','scripts/validate-plugins.mjs:87-92']],
+k:[['多 manifest 版本必須相同','.cursor-plugin、.claude-plugin、根 plugin.json 三份版本綁在一起。','scripts/validate-plugins.mjs:119-145'],
+['錯誤點名多出的欄位','印出 params.additionalProperty。','scripts/validate-plugins.mjs:79-83'],
+['錯誤累加最後才 exit','一次回報全部問題。','scripts/validate-plugins.mjs:148-153']],
+a:'Graph.validate 之外再加跨檔檢查：prompt 檔存在、名稱一致、版本一致，錯誤一次列全。'},
+
+{n:'check-new-plugin-pr＋workflows',c:'teal',r:'中',o:'只讀 git 物件、從不執行 PR 程式碼，判斷 PR 是否「只新增一個第三方 plugin」，再匯合三個訊號、鎖 SHA 後自動合併。',
+f:['git cat-file 讀內容','白名單＋能力黑名單','恰好插入一筆','三訊號匯合','鎖 SHA 合併'],
+t:[['只讀 git 物件','cat-file 與 diff --raw -z，不 checkout，pull_request_target 下也安全。','scripts/check-new-plugin-pr.mjs:40-62'],
+['恰好插入一筆','拿掉第 i 筆後與舊版深度相等，就證明只插了一筆、沒改其他。','scripts/check-new-plugin-pr.mjs:90-100'],
+['能力黑名單','hooks、commands、agents、skills、rules 不論是欄位或資料夾都送人審。','scripts/check-new-plugin-pr.mjs:168-170'],
+['MCP 規則','有 command 就拒絕；url 必須固定 https。','scripts/check-new-plugin-pr.mjs:192-205'],
+['合併鎖 SHA','PUT merge 帶 sha，檢查期間有人 push 就被 GitHub 拒絕。','.github/workflows/auto-merge-new-plugins.yml:167-168']],
+k:[['printable() 防注入','控制字元轉 \\u000a，PR 內容不能在 log 另起一行寫 ::error::。','scripts/check-new-plugin-pr.mjs:271-275'],
+['--no-renames','改名拆成刪除＋新增，不能用改名繞過「只准新增」。','scripts/check-new-plugin-pr.mjs:53-55'],
+['刪除行 ≤1','append 只會把前一個 } 改成 },，多於 1 行就是偷改。','scripts/check-new-plugin-pr.mjs:101-104'],
+['只信最新且指定的 bot 狀態','取同一 context 最新一筆，建立者要在名單內；名單沒設就全不信。','.github/workflows/auto-merge-new-plugins.yml:111-128'],
+['只跑 main 上的腳本','checkout main、persist-credentials:false，PR 程式碼從不被執行。','.github/workflows/auto-merge-new-plugins.yml:130-136']],
+a:'自動套用 AI 產出時：評審結果綁 artifact hash，hash 變了就重來；用「只新增、白名單、能力黑名單」判定能否免人審。'},
+
+{n:'harness 產生器＋docs 檢查',c:'teal',r:'中',o:'把只寫給 Cursor 的 pstack 產生成 Claude Code 可裝的 tree，並 lint 每個 Cursor 專有詞都有對照；另一支腳本從檔案樹反查文件裡的數字與連結。',
+f:['掃 22 個 Cursor 詞','對照 adapter 表','注入「先讀 adapter」','改寫連結','--check drift'],
+t:[['專有詞表','Task、AskQuestion、readonly、cloud、模型 id 等以 regex 偵測。','scripts/generate-pstack-harness-trees.mjs:28-51'],
+['--check','逐 byte 加執行位元比對，沒重新產生 CI 就失敗。','scripts/generate-pstack-harness-trees.mjs:167-178'],
+['從樹推事實','check-pstack-docs 直接列目錄得到 skill、playbook、agent 數，反查 README。','scripts/check-pstack-docs.mjs:37-45']],
+k:[['詞表對 adapter 做 lint','用到某詞但 adapter 沒那一列就 FAIL，翻譯表不會漏。','scripts/generate-pstack-harness-trees.mjs:99-102'],
+['輸出放在 pstack/ 外','Cursor 會複製整個 plugin 資料夾，放外面才不會裝兩份。','scripts/generate-pstack-harness-trees.mjs:10-11'],
+['抓「the twenty-three playbooks」','只比對有 the／all 等前綴的整體數量句，子集合說法不誤報。','scripts/check-pstack-docs.mjs:23-24'],
+['改名表','舊指令名直接 FAIL 並提示新名。','scripts/check-pstack-docs.mjs:19']],
+a:'節點 prompt 提到的 Stage 名稱、數量由程式反查圖定義；換 runtime 時用 adapter 表產生，並 lint 沒有漏翻的詞。注意 check-pstack-docs 目前沒接進 CI。'},
+
+{n:'third_party（328 個）',c:'line',r:'低',o:'幾乎都是「manifest＋mcp.json」薄殼，靠 schema 欄位宣告差異，不寫程式。',
+f:['manifest','mcp.json','variables','minClientVersions'],
+t:[['變數表單＋插值','databricks-genie 用 writeOnly、format:password 標祕密，${VAR} 注入 url 與 auth。','third_party/databricks-genie/mcp.json:5-9'],
+['唯一本機 MCP','playwright 用 npx 啟動，需人審。','third_party/playwright/mcp.json:4-5'],
+['路由型 skill＋懶載入','redocly 主 skill 只列表，子 skill 需要時才載入。','third_party/redocly/skills/redocly/SKILL.md:41-53']],
+k:[['祕密可選預設','${CLIENT_SECRET:-} 讓沒有祕密的 public client 也能連。','third_party/databricks-genie/mcp.json:8'],
+['文件優先於記憶','redocly 禁止猜設定選項，頁面加 .md 取 Markdown。','third_party/redocly/skills/redocly/SKILL.md:55-57']],
+a:'工具型可用：playwright（testing 真實瀏覽器）、github（deliver）。'}
+];
+const L={'高':'green','中':'blue','低':'amber','無關':'line'};
+$('dchips').innerHTML=D.map((d,i)=>`<a href="#d${i}" style="--c:${C[d.c]}">${esc(d.n)}</a>`).join('');
+$('dlist').innerHTML=D.map((d,i)=>{const n=d.f.length;const dur=n*0.7;
+ return `<article class="deep" id="d${i}" style="--c:${C[d.c]}"><header><h3>${esc(d.n)}</h3><span class="chip" style="--c:${C[L[d.r]]};${d.r=='中'?'':'color:#111'}">對 Auto Design：${d.r}</span></header><p>${esc(d.o)}</p>
+ <div class="mf" style="--n:${n}">${d.f.map((s,j)=>`<span style="animation-delay:${(j*0.7).toFixed(1)}s;animation-duration:${dur}s">${esc(s)}</span>`).join('')}</div>
+ <div class="tk"><div><h4>關鍵技術</h4>${d.t.map(([a,b,r])=>`<div class="it"><b>${esc(a)}</b><span>${esc(b)}</span><code>${esc(r)}</code></div>`).join('')}</div>
+ <div><h4>巧思</h4>${d.k.map(([a,b,r])=>`<div class="it k2"><b>${esc(a)}</b><span>${esc(b)}</span><code>${esc(r)}</code></div>`).join('')}</div></div>
+ <p class="ad"><b>Auto Design 可用：</b>${esc(d.a)}</p></article>`}).join('');
+
 }
 </script>
 </body>
